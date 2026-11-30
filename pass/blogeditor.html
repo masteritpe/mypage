@@ -1317,19 +1317,76 @@ window.MathJax = {
                         let concept = convertHtmlToMd(rawConcept).trim();
                         let solution = convertHtmlToMd(rawSolution).trim();
 
-                        const formatAndCompressSpacing = (text) => {
+						const formatAndCompressSpacing = (text) => {
                             if (!text) return '';
                             let res = text;
                             res = res.replace(/(\d+)\\\.\s*/g, '$1. ');
                             res = res.replace(/(\))([ \t]*)([-*][ \t]+|\d+\.[ \t]+)/g, '$1\n\n$3');
                             res = res.replace(/([^\s\n])\s+(-\s+)/g, '$1\n\n$2');
                             res = res.replace(/([^\s\n])\s+(\d+\.\s+)/g, '$1\n\n$2');
-                            
-                            return res
+
+							// -> 화살표를 먼저 → 로 변환해 마크다운 인용구(>) 오인식 방지
+                            res = res.replace(/->/g, '→');                          
+                          
+                            // -→ 같은 복합 기호도 보조/하위 라인으로 정규화
+                            res = res.replace(/^[ \t]*-[ \t]*([→⇒►>])/gm, '   - $1');
+
+							res = res
                                 .replace(/\n{3,}/g, '\n\n')
                                 .replace(/\n{2,}(?=[ \t]*[-*] )/g, '\n')
-                                .replace(/\n{2,}(?=[ \t]*\d+\. )/g, '\n')
-                                .replace(/\n{2,}(?=[ \t]*[→⇒►>])/g, '\n');
+                                .replace(/\n{2,}(?=[ \t]*(?:-[ \t]*)?[→⇒►>])/g, '\n');
+
+                            const lines = res.split('\n');
+                            let inOrderedList = false;
+                            const isSubLine = (str) => /^(?:[-*]\s+|(?:-[ \t]*)?[→⇒►>])/.test(str);
+
+                            for (let i = 0; i < lines.length; i++) {
+                                const line = lines[i];
+                                const trimmed = line.trim();
+
+                                // 새로운 최상위 번호 목록(1., 2., 3., ...) 시작
+								if (/^\d+\.\s+/.test(trimmed)) {
+                                    lines[i] = trimmed.replace(/^(\d+)\.\s+/, '$1\\. ');
+                                    // 앞 줄이 비어있지 않으면 빈 줄을 1칸 넣어 문단에 묻히는 현상 방지
+                                    if (i > 0 && lines[i - 1].trim() !== '') {
+                                        lines.splice(i, 0, '');
+                                        i++;
+                                    }
+                                    inOrderedList = true;
+                                    continue;
+                                }
+
+                                if (trimmed === '') {
+                                    let nextIdx = i + 1;
+                                    while (nextIdx < lines.length && lines[nextIdx].trim() === '') {
+                                        nextIdx++;
+                                    }
+                                    const nextTrimmed = nextIdx < lines.length ? lines[nextIdx].trim() : '';
+
+                                    // 번호 목록 진행 중 다음 줄이 하위 bullet/보조 줄이면 빈 줄 제거
+                                    if (inOrderedList && isSubLine(nextTrimmed)) {
+                                        lines.splice(i, 1);
+                                        i--;
+                                    } else if (nextTrimmed !== '' && !/^\d+\.\s+/.test(nextTrimmed) && !isSubLine(nextTrimmed) && !/^\s{3,}/.test(lines[nextIdx] || '')) {
+                                        inOrderedList = false;
+                                    }
+                                    continue;
+                                }
+
+                                if (inOrderedList) {
+                                    if (/^[-*]\s+/.test(trimmed)) {
+                                        lines[i] = '   ' + trimmed;
+                                    } else if (/^(?:-[ \t]*)?[→⇒►>]/.test(trimmed)) {
+                                        lines[i] = '   ' + trimmed.replace(/^-[ \t]*/, '');
+                                    } else if (/^\s{3,}/.test(line)) {
+                                        lines[i] = line;
+                                    } else {
+                                        inOrderedList = false;
+                                    }
+                                }
+                            }
+
+                            return lines.join('\n').replace(/\n{3,}/g, '\n\n');
                         };
                         
                         lead = formatAndCompressSpacing(lead);
@@ -2262,9 +2319,13 @@ window.MathJax = {
 
                 processedContent = normalizeMarkdownTables(processedContent);
 
-                let lines = processedContent.split('\n');
+				let lines = processedContent.split('\n');
                 lines = lines.map((line, index, arr) => {
                     let trimmed = line.trimEnd();
+                    const isListOrSubItem = /^(?:[ \t]*\d+\\?\.\s+|[ \t]+[-*]\s+|[ \t]+(?:-[ \t]*)?[→⇒►>])/.test(line);
+                    if (isListOrSubItem) {
+                        return line;
+                    }
                     if (trimmed.length > 0 && !trimmed.startsWith('%%%CODE_BLOCK_') && !trimmed.startsWith('%%%INLINE_CODE_') && !trimmed.startsWith('|') && !trimmed.startsWith('<') && !trimmed.startsWith('![') && !trimmed.startsWith('#')) {
                         if (index === arr.length - 1 || arr[index + 1].trimEnd().length === 0) {
                             return trimmed;
