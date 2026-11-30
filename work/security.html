@@ -2255,83 +2255,240 @@ body.offline-mode header .btn i { display: none; }
         const reader = new FileReader();
         reader.onload = async (event) => {
             const wb = new ExcelJS.Workbook(); await wb.xlsx.load(event.target.result);
-            const ws = wb.worksheets[0];
+            // 현재 작업 페이지명과 일치하는 시트를 우선 선택하고, 없으면 첫 번째 시트 사용
+            const ws = wb.worksheets.find(s => s.name.trim() === (currentVulnPageName || '').trim()) || wb.worksheets[0];
             if (!ws) return;
 
             const theadMain = document.getElementById('vuln-create-thead').rows[0];
             const theadSub = document.getElementById('vuln-create-thead-sub');
-            while(theadMain.cells.length > 7) { theadMain.deleteCell(6); }
-            theadSub.innerHTML = '';
-            currentVulnCreateCols = 0;
             const tbody = document.getElementById('vuln-create-tbody');
-            tbody.innerHTML = '';
 
+            const normalizeKey = (val) => stripHTML(val || '').replace(/\s+/g, ' ').trim().toLowerCase();
+            const createStatusSelectTd = (statusVal = '') => {
+                const tdStatus = document.createElement('td');
+                tdStatus.style.padding = '0';
+                tdStatus.innerHTML = `
+                    <select class="status-select ${statusVal === '미조치' ? 'unresolved' : (statusVal === '영향확인중' ? 'checking' : '')}" onchange="changeStatusColor(this)">
+                        <option value="" ${!statusVal || statusVal === '' ? 'selected' : ''} disabled hidden></option>
+                        <option value="해당없음" ${statusVal === '해당없음' ? 'selected' : ''}>해당없음</option>
+                        <option value="미사용" ${statusVal === '미사용' ? 'selected' : ''}>미사용</option>
+                        <option value="조치완료" ${statusVal === '조치완료' ? 'selected' : ''}>조치완료</option>
+                        <option value="미조치" ${statusVal === '미조치' ? 'selected' : ''}>미조치</option>
+                        <option value="미관리대상" ${statusVal === '미관리대상' ? 'selected' : ''}>미관리대상</option>
+                        <option value="영향확인중" ${statusVal === '영향확인중' ? 'selected' : ''}>영향확인중</option>
+                    </select>
+                `;
+                return tdStatus;
+            };
+
+            // 1. 업로드 파일의 CVE 컬럼 목록 파싱
             const row1 = ws.getRow(1);
             const row2 = ws.getRow(2);
-            
             let i = 7;
             let cveCols = [];
-            while(true) {
+            while (true) {
                 let cveVal = getCellValue(row1.getCell(i));
                 if (!cveVal || String(cveVal).trim() === '') break;
-                
+
                 let cveText = String(cveVal).trim();
                 let cvssMatch = cveText.match(/\[(Critical|High|Medium|Low|None)\]$/i);
+                let hasCvssTag = !!cvssMatch;
                 let cvss = 'None';
-                if(cvssMatch) {
-                    cvss = cvssMatch[1];
+                if (cvssMatch) {
+                    const rawCvss = cvssMatch[1];
+                    cvss = rawCvss.charAt(0).toUpperCase() + rawCvss.slice(1).toLowerCase();
                     cveText = cveText.replace(/\n?\[.*?\]$/, '').trim();
                 }
-                
+
                 let statusH = getCellValue(row2.getCell(i));
-                let dateH = getCellValue(row2.getCell(i+1));
-                
+                let dateH = getCellValue(row2.getCell(i + 1));
+
                 cveCols.push({
                     cve: cveText,
                     cvss: cvss,
+                    hasCvssTag: hasCvssTag,
                     statusHeader: statusH ? String(statusH).trim() : '상태',
                     dateHeader: dateH ? String(dateH).trim() : '조치일'
                 });
                 i += 2;
             }
-            
-            cveCols.forEach(col => {
-                currentVulnCreateCols++;
-                const thCve = document.createElement('th');
-                thCve.colSpan = 2; 
-                thCve.style.minWidth = '200px';
-                thCve.innerHTML = `
-                    <div class="cve-name editable-cell" contenteditable="true" style="margin-bottom:6px; padding:4px; border-radius:4px;">${col.cve}</div>
-                    <select class="cvss-select cvss-${col.cvss}" onchange="updateCvssColor(this, true)">
-                        <option value="Critical" ${col.cvss==='Critical'?'selected':''}>Critical</option>
-                        <option value="High" ${col.cvss==='High'?'selected':''}>High</option>
-                        <option value="Medium" ${col.cvss==='Medium'?'selected':''}>Medium</option>
-                        <option value="Low" ${col.cvss==='Low'?'selected':''}>Low</option>
-                        <option value="None" ${col.cvss==='None'?'selected':''}>None</option>
-                    </select>
-                `;
-                theadMain.insertBefore(thCve, theadMain.lastElementChild);
 
-                // +) 리스너 종료 직전 CVE 갯수 갱신 함수 호출 추가
-                updateCveCountDisplay();
+            // 2. 기존 페이지에 로드된 CVE 컬럼 맵 구성 (기존 컬럼 유지)
+            const existingCveMap = new Map();
+            const existingCveCount = Math.max(0, theadMain.cells.length - 7);
+            currentVulnCreateCols = existingCveCount;
+            for (let c = 0; c < existingCveCount; c++) {
+                const th = theadMain.cells[6 + c];
+                const cveDiv = th.querySelector('.cve-name');
+                const cveName = cveDiv ? cveDiv.innerText.trim() : th.innerText.trim();
+                const key = normalizeKey(cveName);
+                if (key && !existingCveMap.has(key)) {
+                    existingCveMap.set(key, c);
+                }
+            }
 
-                const thStatus = document.createElement('th');
-                thStatus.style.minWidth = '90px';
-                thStatus.innerText = col.statusHeader;
-                theadSub.appendChild(thStatus);
+            // 3. 업로드 파일의 CVE 컬럼을 기존 컬럼에 매핑하고, 없는 CVE만 신규 추가
+            const colIndexMap = [];
+            let addedCveCount = 0;
 
-                const thDate = document.createElement('th');
-                thDate.className = 'editable-cell';
-                thDate.contentEditable = "true";
-                thDate.style.minWidth = '110px';
-                thDate.innerText = col.dateHeader;
-                theadSub.appendChild(thDate);
+            cveCols.forEach((col, j) => {
+                const key = normalizeKey(col.cve);
+                if (existingCveMap.has(key)) {
+                    const targetIdx = existingCveMap.get(key);
+                    colIndexMap[j] = targetIdx;
+
+                    // 업로드 파일에 CVSS 태그가 명시되어 있으면 위험도 동기화
+                    if (col.hasCvssTag) {
+                        const existingTh = theadMain.cells[6 + targetIdx];
+                        const cvssSel = existingTh ? existingTh.querySelector('.cvss-select') : null;
+                        if (cvssSel && cvssSel.value !== col.cvss) {
+                            cvssSel.value = col.cvss;
+                            updateCvssColor(cvssSel, false);
+                        }
+                    }
+                } else {
+                    const newIdx = currentVulnCreateCols;
+                    currentVulnCreateCols++;
+                    addedCveCount++;
+                    existingCveMap.set(key, newIdx);
+                    colIndexMap[j] = newIdx;
+
+                    const thCve = document.createElement('th');
+                    thCve.colSpan = 2;
+                    thCve.style.minWidth = '200px';
+                    thCve.innerHTML = `
+                        <div class="cve-name editable-cell" contenteditable="true" style="margin-bottom:6px; padding:4px; border-radius:4px;">${col.cve}</div>
+                        <select class="cvss-select cvss-${col.cvss}" onchange="updateCvssColor(this, true)">
+                            <option value="Critical" ${col.cvss==='Critical'?'selected':''}>Critical</option>
+                            <option value="High" ${col.cvss==='High'?'selected':''}>High</option>
+                            <option value="Medium" ${col.cvss==='Medium'?'selected':''}>Medium</option>
+                            <option value="Low" ${col.cvss==='Low'?'selected':''}>Low</option>
+                            <option value="None" ${col.cvss==='None'?'selected':''}>None</option>
+                        </select>
+                    `;
+                    theadMain.insertBefore(thCve, theadMain.lastElementChild);
+
+                    const thStatus = document.createElement('th');
+                    thStatus.style.minWidth = '90px';
+                    thStatus.innerText = col.statusHeader;
+                    theadSub.appendChild(thStatus);
+
+                    const thDate = document.createElement('th');
+                    thDate.className = 'editable-cell';
+                    thDate.contentEditable = "true";
+                    thDate.style.minWidth = '110px';
+                    thDate.innerText = col.dateHeader;
+                    theadSub.appendChild(thDate);
+
+                    // 기존 모든 시스템 행에 신규 CVE 셀 추가 (기존 값 유지)
+                    Array.from(tbody.rows).forEach(tr => {
+                        const tdStatus = createStatusSelectTd('');
+                        tr.insertBefore(tdStatus, tr.lastElementChild);
+
+                        const tdDate = document.createElement('td');
+                        tdDate.className = 'editable-cell';
+                        tdDate.contentEditable = "true";
+                        tr.insertBefore(tdDate, tr.lastElementChild);
+                    });
+                }
             });
 
-            ws.eachRow((row, rNumber) => {
-                if (rNumber > 2) {
-                    if(!getCellValue(row.getCell(1))) return;
+            // 4. 기존 행(시스템) 매칭 함수 (기존 16개 시스템 유지)
+            const findMatchingRow = (noVal, sysVal, detailVal) => {
+                const rows = Array.from(tbody.rows);
+                const nNo = normalizeKey(noVal);
+                const nSys = normalizeKey(sysVal);
+                const nDetail = normalizeKey(detailVal);
 
+                // 1순위: 정보보호시스템 + 세부내역 일치
+                if (nSys && nDetail) {
+                    const exact = rows.find(tr =>
+                        normalizeKey(tr.cells[1]?.innerHTML) === nSys &&
+                        normalizeKey(tr.cells[2]?.innerHTML) === nDetail
+                    );
+                    if (exact) return exact;
+                }
+
+                // 2순위: 번호 + 정보보호시스템 일치
+                if (nNo && nSys) {
+                    const byNoSys = rows.find(tr =>
+                        normalizeKey(tr.cells[0]?.innerHTML) === nNo &&
+                        normalizeKey(tr.cells[1]?.innerHTML) === nSys
+                    );
+                    if (byNoSys) return byNoSys;
+                }
+
+                // 3순위: 세부내역 유일 일치
+                if (nDetail) {
+                    const byDetail = rows.filter(tr => normalizeKey(tr.cells[2]?.innerHTML) === nDetail);
+                    if (byDetail.length === 1) return byDetail[0];
+                }
+
+                // 4순위: 번호 일치 (시스템명/세부내역이 비어있는 특수 케이스)
+                if (nNo && !nSys && !nDetail) {
+                    const byNo = rows.find(tr => normalizeKey(tr.cells[0]?.innerHTML) === nNo);
+                    if (byNo) return byNo;
+                }
+
+                return null;
+            };
+
+            // 5. 업로드된 행 데이터를 기존 페이지에 부분 업데이트(병합) 반영
+            let updatedRowCount = 0;
+            let addedRowCount = 0;
+
+            ws.eachRow((row, rNumber) => {
+                if (rNumber <= 2) return;
+
+                const rowNo = getCellValue(row.getCell(1));
+                const rowSys = getCellValue(row.getCell(2));
+                const rowDetail = getCellValue(row.getCell(3));
+                if (!rowNo && !rowSys && !rowDetail) return;
+
+                const targetTr = findMatchingRow(rowNo, rowSys, rowDetail);
+
+                if (targetTr) {
+                    // 기존 시스템 행 유지 + 비어있지 않은 수정사항만 반영
+                    for (let j = 4; j <= 6; j++) {
+                        const rawVal = stripHTML(getCellValue(row.getCell(j))).trim();
+                        if (rawVal !== '') {
+                            targetTr.cells[j - 1].innerHTML = getCellValueHTML(row.getCell(j));
+                        }
+                    }
+
+                    for (let j = 0; j < cveCols.length; j++) {
+                        const targetCveIdx = colIndexMap[j];
+                        if (targetCveIdx === undefined) continue;
+
+                        const tdStatus = targetTr.cells[6 + targetCveIdx * 2];
+                        const tdDate = targetTr.cells[7 + targetCveIdx * 2];
+
+                        const statusVal = stripHTML(getCellValue(row.getCell(7 + j * 2))).trim();
+                        const dateRawText = stripHTML(getCellValue(row.getCell(8 + j * 2))).trim();
+                        const dateHtml = getCellValueHTML(row.getCell(8 + j * 2));
+
+                        if (statusVal !== '' && tdStatus) {
+                            const selectEl = tdStatus.querySelector('select');
+                            if (selectEl) {
+                                const hasOption = Array.from(selectEl.options).some(opt => opt.value === statusVal);
+                                if (!hasOption) {
+                                    const opt = document.createElement('option');
+                                    opt.value = statusVal;
+                                    opt.textContent = statusVal;
+                                    selectEl.appendChild(opt);
+                                }
+                                selectEl.value = statusVal;
+                                changeStatusColor(selectEl);
+                            }
+                        }
+
+                        if (dateRawText !== '' && tdDate) {
+                            tdDate.innerHTML = dateHtml;
+                        }
+                    }
+                    updatedRowCount++;
+                } else {
+                    // 기존에 없는 시스템 행은 기존 행을 유지한 채 하단에 추가
                     const tr = document.createElement('tr');
                     for (let j = 1; j <= 6; j++) {
                         const td = document.createElement('td');
@@ -2339,34 +2496,47 @@ body.offline-mode header .btn i { display: none; }
                         td.innerHTML = getCellValueHTML(row.getCell(j));
                         tr.appendChild(td);
                     }
-                    
-                    for(let j = 0; j < cveCols.length; j++) {
-                        const statusVal = stripHTML(getCellValue(row.getCell(7 + j*2)));
-                        const dateVal = getCellValueHTML(row.getCell(8 + j*2));
 
-                        const tdStatus = document.createElement('td');
-                        tdStatus.style.padding = '0';
-                        tdStatus.innerHTML = `
-                            <select class="status-select ${statusVal === '미조치' ? 'unresolved' : (statusVal === '영향확인중' ? 'checking' : '')}" onchange="changeStatusColor(this)">                           
-                                <option value="" ${!statusVal || statusVal === '' ? 'selected' : ''} disabled hidden></option>
-                                <option value="해당없음" ${statusVal === '해당없음' ? 'selected' : ''}>해당없음</option>
-                                <option value="미사용" ${statusVal === '미사용' ? 'selected' : ''}>미사용</option>
-                                <option value="조치완료" ${statusVal === '조치완료' ? 'selected' : ''}>조치완료</option>
-                                <option value="미조치" ${statusVal === '미조치' ? 'selected' : ''}>미조치</option>
-                                <option value="미관리대상" ${statusVal === '미관리대상' ? 'selected' : ''}>미관리대상</option>
-                                <option value="영향확인중" ${statusVal === '영향확인중' ? 'selected' : ''}>영향확인중</option>                                
-                            </select>
-                        `;
-                        tr.appendChild(tdStatus);
-                        
+                    const statusCells = [];
+                    const dateCells = [];
+                    for (let c = 0; c < currentVulnCreateCols; c++) {
+                        const tdStatus = createStatusSelectTd('');
                         const tdDate = document.createElement('td');
                         tdDate.className = 'editable-cell';
                         tdDate.contentEditable = "true";
-                        tdDate.innerHTML = dateVal;
+                        tr.appendChild(tdStatus);
                         tr.appendChild(tdDate);
+                        statusCells.push(tdStatus);
+                        dateCells.push(tdDate);
                     }
-                    
-                    // ✅ 모든 데이터 맵핑 후 마지막에 일괄적용 버튼 추가
+
+                    for (let j = 0; j < cveCols.length; j++) {
+                        const targetCveIdx = colIndexMap[j];
+                        if (targetCveIdx === undefined) continue;
+
+                        const statusVal = stripHTML(getCellValue(row.getCell(7 + j * 2))).trim();
+                        const dateRawText = stripHTML(getCellValue(row.getCell(8 + j * 2))).trim();
+                        const dateHtml = getCellValueHTML(row.getCell(8 + j * 2));
+
+                        if (statusVal !== '' && statusCells[targetCveIdx]) {
+                            const selectEl = statusCells[targetCveIdx].querySelector('select');
+                            if (selectEl) {
+                                const hasOption = Array.from(selectEl.options).some(opt => opt.value === statusVal);
+                                if (!hasOption) {
+                                    const opt = document.createElement('option');
+                                    opt.value = statusVal;
+                                    opt.textContent = statusVal;
+                                    selectEl.appendChild(opt);
+                                }
+                                selectEl.value = statusVal;
+                                changeStatusColor(selectEl);
+                            }
+                        }
+                        if (dateRawText !== '' && dateCells[targetCveIdx]) {
+                            dateCells[targetCveIdx].innerHTML = dateHtml;
+                        }
+                    }
+
                     const btnTd = document.createElement('td');
                     btnTd.className = 'no-print btn-edit-only';
                     btnTd.style.textAlign = 'center';
@@ -2374,17 +2544,26 @@ body.offline-mode header .btn i { display: none; }
                     tr.appendChild(btnTd);
 
                     tbody.appendChild(tr);
+                    addedRowCount++;
                 }
             });
 
+            updateCveCountDisplay();
             applyLockState();
             setTimeout(() => {
                 syncTopScrollWidth();
                 updateVulnCreateFilterOptions();
                 filterVulnCreateTable();
             }, 100);
-            saveVulnCreateData();
-            showToast('수정된 취약점 점검표가 업로드되었습니다.');
+            await saveVulnCreateData();
+
+            let msgParts = [];
+            if (updatedRowCount > 0) msgParts.push(`업데이트 ${updatedRowCount}건`);
+            if (addedRowCount > 0) msgParts.push(`신규 시스템 ${addedRowCount}건`);
+            if (addedCveCount > 0) msgParts.push(`신규 CVE ${addedCveCount}건`);
+            showToast(msgParts.length > 0
+                ? `수정사항이 반영되었습니다. (${msgParts.join(', ')})`
+                : '반영할 수정 데이터가 없습니다.');
         };
         reader.readAsArrayBuffer(file);
         e.target.value = '';
@@ -2422,6 +2601,25 @@ body.offline-mode header .btn i { display: none; }
         if (hideCompletedRows) parts.push('미완료');
 
         return parts.length > 0 ? '_' + parts.join('_') : '';
+    }
+
+	// 상태 컬럼 드롭다운(선택값 제한) 공통 적용 함수
+    function applyVulnStatusValidation(ws, cveCount) {
+        const statusValidation = {
+            type: 'list',
+            allowBlank: true,
+            formulae: ['"해당없음,미사용,조치완료,미조치,미관리대상,영향확인중"'],
+            showErrorMessage: true,
+            errorStyle: 'stop',
+            errorTitle: '입력 오류',
+            error: '목록에 있는 상태값만 선택할 수 있습니다.'
+        };
+
+        for (let idx = 0; idx < cveCount; idx++) {
+            const statusColNum = 7 + (idx * 2); // G, I, K... (상태 컬럼)
+            const colLetter = ws.getColumn(statusColNum).letter;
+            ws.dataValidations.add(`${colLetter}3:${colLetter}9999`, statusValidation);
+        }
     }
 
     async function exportVulnCreateExcel() {
@@ -2497,6 +2695,10 @@ body.offline-mode header .btn i { display: none; }
                 }
             });
         });
+
+        // 상태 컬럼 드롭다운 선택 제한 적용
+        const cveCount = Math.max(0, theadMain.cells.length - 7);
+        applyVulnStatusValidation(ws, cveCount);
 
         const filterSuffix = getVulnCreateFilterSuffix();
         const dateStr = new Date().toISOString().slice(0,10).replace(/-/g, '');
@@ -2593,6 +2795,11 @@ body.offline-mode header .btn i { display: none; }
                 });
             });
             ws.columns.forEach(column => { column.width = 15; });
+
+            // 시트별 상태 컬럼 드롭다운 선택 제한 적용
+            if (page.cveCols && page.cveCols.length > 0) {
+                applyVulnStatusValidation(ws, page.cveCols.length);
+            }
         }
         
         const filterSuffix = getVulnCreateFilterSuffix();
