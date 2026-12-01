@@ -557,6 +557,8 @@ body.offline-mode header .btn i { display: none; }
                         <button class="btn btn-secondary btn-edit-only" onclick="addManualVulnColumn()" style="height: 40px;"><i class="fas fa-plus"></i> 컬럼 추가</button>
                         <!-- 입력 완료 숨김 토글 버튼 추가 -->
                         <button id="btn-toggle-completed" class="btn btn-secondary" onclick="toggleCompletedRows()" style="height: 40px;"><i class="fas fa-eye-slash"></i> 입력 완료 숨기기</button>
+                        <!-- 페이지 선택 버튼 추가 -->
+                        <button id="btn-vuln-page-filter" class="btn btn-secondary" onclick="openVulnPageFilterModal()" style="height: 40px;"><i class="fas fa-table"></i> 페이지 선택</button>
                     </div>
                 </div>
                 
@@ -1378,6 +1380,30 @@ body.offline-mode header .btn i { display: none; }
     </div>
 </div>
 
+<!-- 취약점 작성 페이지 선택(표시 필터) 모달 -->
+<div class="modal-overlay" id="vuln-page-filter-modal">
+    <div class="modal-content" style="width: 460px; max-width: 92vw;">
+        <div class="modal-header">
+            <h3><i class="fas fa-table"></i> 작업 페이지 선택</h3>
+            <div class="modal-close" onclick="closeVulnPageFilterModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body" style="max-height: 60vh; overflow-y: auto;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                <span style="font-size: 13px; color: var(--text-sub);">작업 페이지 선택 목록에 표시할 페이지를 선택하세요.</span>
+                <div style="display: flex; gap: 6px;">
+                    <button type="button" class="btn btn-secondary" style="height: 28px; padding: 0 10px; font-size: 12px;" onclick="toggleAllVulnPageFilter(true)">전체 선택</button>
+                    <button type="button" class="btn btn-secondary" style="height: 28px; padding: 0 10px; font-size: 12px;" onclick="toggleAllVulnPageFilter(false)">전체 해제</button>
+                </div>
+            </div>
+            <div id="vuln-page-filter-list" style="border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 280px; overflow-y: auto; background: #f8fafc;"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeVulnPageFilterModal()">취소</button>
+            <button class="btn btn-primary" onclick="confirmVulnPageFilter()"><i class="fas fa-check"></i> 적용</button>
+        </div>
+    </div>
+</div>  
+  
 <!-- 월별 관리 사항 모달 -->
 <div class="modal-overlay" id="monthly-page-create-modal">
     <div class="modal-content">
@@ -3111,15 +3137,9 @@ body.offline-mode header .btn i { display: none; }
         let vulnPages = allTables.filter(t => t.id && t.id.startsWith('vuln_page_'));
         vulnPages.sort((a, b) => a.pageName.localeCompare(b.pageName, undefined, {numeric: true, sensitivity: 'base'}));
         
-        const selector = document.getElementById('vuln-page-selector');
-        selector.innerHTML = '';
-        vulnPages.forEach(p => { 
-            const op = document.createElement('option'); 
-            op.value = p.pageName; 
-            op.textContent = p.pageName; 
-            selector.appendChild(op); 
-        });
-        selector.value = pageName;
+		hiddenVulnPages.delete(pageName);
+        saveHiddenVulnPages();
+        renderVulnPageSelector(vulnPages, pageName);
 
         showToast(`'${pageName}' 페이지가 생성되었습니다.`);
         closeVulnPageCreateModal();
@@ -3169,17 +3189,17 @@ body.offline-mode header .btn i { display: none; }
             let vulnPages = allTables.filter(t => t.id && t.id.startsWith('vuln_page_'));
             vulnPages.sort((a, b) => a.pageName.localeCompare(b.pageName, undefined, {numeric: true, sensitivity: 'base'}));
             
-            const mainSelector = document.getElementById('vuln-page-selector');
-            mainSelector.innerHTML = '';
-            
+			hiddenVulnPages.delete(targetPage);
+            saveHiddenVulnPages();
+
             if(vulnPages.length > 0) {
-                vulnPages.forEach(p => { const op = document.createElement('option'); op.value = p.pageName; op.textContent = p.pageName; mainSelector.appendChild(op); });
-                mainSelector.value = vulnPages[0].pageName;
-                loadVulnPageFromDB(vulnPages[0].pageName);
+                const nextPage = renderVulnPageSelector(vulnPages, currentVulnPageName === targetPage ? '' : currentVulnPageName);
+                loadVulnPageFromDB(nextPage);
             } else {
-                currentVulnPageName = '기본페이지'; 
-                mainSelector.innerHTML = `<option value="기본페이지">기본페이지</option>`;
-                await saveToDB('tables', { id: 'vuln_page_기본페이지', pageName: '기본페이지', cveCols: [], rows: [] });
+                currentVulnPageName = '기본페이지';
+                const defaultPage = { id: 'vuln_page_기본페이지', pageName: '기본페이지', cveCols: [], rows: [] };
+                await saveToDB('tables', defaultPage);
+                renderVulnPageSelector([defaultPage], '기본페이지');
                 loadVulnPageFromDB('기본페이지');
             }
         };
@@ -3222,14 +3242,137 @@ body.offline-mode header .btn i { display: none; }
             let vulnPages = allTables.filter(t => t.id && t.id.startsWith('vuln_page_'));
             vulnPages.sort((a, b) => a.pageName.localeCompare(b.pageName, undefined, {numeric: true, sensitivity: 'base'}));
             
-            const mainSelector = document.getElementById('vuln-page-selector');
-            mainSelector.innerHTML = '';
-            vulnPages.forEach(p => { const op = document.createElement('option'); op.value = p.pageName; op.textContent = p.pageName; mainSelector.appendChild(op); });
-            mainSelector.value = currentVulnPageName;
+			if (hiddenVulnPages.has(oldName)) {
+                hiddenVulnPages.delete(oldName);
+                hiddenVulnPages.add(newName);
+                saveHiddenVulnPages();
+            }
+            renderVulnPageSelector(vulnPages, currentVulnPageName);
             document.getElementById('print-subtitle-vuln-create').textContent = `[${currentVulnPageName}] 정보보호시스템 취약점 매핑 및 조치 관리`;
         };
     }
 
+	// === 취약점 작성 작업 페이지 표시 선택(필터) 제어 ===
+    const VULN_HIDDEN_PAGES_KEY = 'vuln_hidden_pages';
+    let hiddenVulnPages = new Set(JSON.parse(localStorage.getItem(VULN_HIDDEN_PAGES_KEY) || '[]'));
+
+    function saveHiddenVulnPages() {
+        localStorage.setItem(VULN_HIDDEN_PAGES_KEY, JSON.stringify(Array.from(hiddenVulnPages)));
+    }
+
+    function renderVulnPageSelector(vulnPages, selectedPageName) {
+        const selector = document.getElementById('vuln-page-selector');
+        if (!selector) return null;
+
+        // 숨김 처리되지 않은 페이지만 필터링 (모두 숨김 상태가 되지 않도록 최소 1개 보장)
+        let visiblePages = vulnPages.filter(p => !hiddenVulnPages.has(p.pageName));
+        if (visiblePages.length === 0 && vulnPages.length > 0) {
+            hiddenVulnPages.clear();
+            saveHiddenVulnPages();
+            visiblePages = vulnPages;
+        }
+
+        selector.innerHTML = '';
+        visiblePages.forEach(p => {
+            const op = document.createElement('option');
+            op.value = p.pageName;
+            op.textContent = p.pageName;
+            selector.appendChild(op);
+        });
+
+        const targetPage = visiblePages.some(p => p.pageName === selectedPageName)
+            ? selectedPageName
+            : (visiblePages[0] ? visiblePages[0].pageName : '');
+
+        if (targetPage) selector.value = targetPage;
+
+        // 버튼 활성 상태 및 카운트 표시 갱신
+        const btn = document.getElementById('btn-vuln-page-filter');
+        if (btn) {
+            const hiddenCount = vulnPages.length - visiblePages.length;
+            if (hiddenCount > 0) {
+                btn.classList.remove('btn-secondary');
+                btn.classList.add('btn-accent');
+                btn.innerHTML = `<i class="fas fa-table"></i> 페이지 선택 (${visiblePages.length}/${vulnPages.length})`;
+            } else {
+                btn.classList.remove('btn-accent');
+                btn.classList.add('btn-secondary');
+                btn.innerHTML = '<i class="fas fa-table"></i> 페이지 선택';
+            }
+        }
+        return targetPage;
+    }
+
+    async function openVulnPageFilterModal() {
+        await saveVulnCreateData();
+        const allTables = await getAllFromDB('tables');
+        const vulnPages = allTables
+            .filter(t => t.id && t.id.startsWith('vuln_page_'))
+            .sort((a, b) => a.pageName.localeCompare(b.pageName, undefined, { numeric: true, sensitivity: 'base' }));
+
+        const box = document.getElementById('vuln-page-filter-list');
+        if (!box) return;
+
+        if (vulnPages.length === 0) {
+            box.innerHTML = '<div style="font-size:13px; color:var(--text-muted); padding:6px;">등록된 페이지가 없습니다.</div>';
+        } else {
+            box.innerHTML = vulnPages.map((p, idx) => {
+                const checked = !hiddenVulnPages.has(p.pageName);
+                const safeName = String(p.pageName)
+                    .replace(/&/g, '&')
+                    .replace(/</g, '<')
+                    .replace(/>/g, '>')
+                    .replace(/"/g, '"');
+                return `
+                    <label style="display:flex; align-items:center; gap:8px; padding:6px 4px; cursor:pointer; font-size:14px; color:var(--text-main);">
+                        <input type="checkbox" class="vuln-page-filter-chk" value="${safeName}" ${checked ? 'checked' : ''} style="width:16px; height:16px; cursor:pointer;">
+                        <span>${idx + 1}. ${safeName}</span>
+                    </label>
+                `;
+            }).join('');
+        }
+
+        document.getElementById('vuln-page-filter-modal').classList.add('active');
+    }
+
+    function closeVulnPageFilterModal() {
+        document.getElementById('vuln-page-filter-modal').classList.remove('active');
+    }
+
+    function toggleAllVulnPageFilter(checked) {
+        document.querySelectorAll('#vuln-page-filter-list .vuln-page-filter-chk').forEach(chk => {
+            chk.checked = checked;
+        });
+    }
+
+    async function confirmVulnPageFilter() {
+        const checkboxes = Array.from(document.querySelectorAll('#vuln-page-filter-list .vuln-page-filter-chk'));
+        const checkedCount = checkboxes.filter(chk => chk.checked).length;
+        if (checkedCount === 0) {
+            alert('최소 1개 이상의 페이지를 선택해주세요.');
+            return;
+        }
+
+        hiddenVulnPages.clear();
+        checkboxes.forEach(chk => {
+            if (!chk.checked) hiddenVulnPages.add(chk.value);
+        });
+        saveHiddenVulnPages();
+
+        const allTables = await getAllFromDB('tables');
+        const vulnPages = allTables
+            .filter(t => t.id && t.id.startsWith('vuln_page_'))
+            .sort((a, b) => a.pageName.localeCompare(b.pageName, undefined, { numeric: true, sensitivity: 'base' }));
+
+        const nextPage = renderVulnPageSelector(vulnPages, currentVulnPageName);
+        if (nextPage && nextPage !== currentVulnPageName) {
+            await loadVulnPageFromDB(nextPage);
+        }
+
+        closeVulnPageFilterModal();
+        showToast('작업 페이지 표시 설정이 적용되었습니다.');
+    }  
+  
 	// === 취약점 작성 정보보호시스템 / 세부내역 필터 제어 ===
     function updateVulnCreateFilterOptions() {
         const rows = document.getElementById('vuln-create-tbody').querySelectorAll('tr');
@@ -3973,15 +4116,8 @@ body.offline-mode header .btn i { display: none; }
 
         vulnPages.sort((a, b) => a.pageName.localeCompare(b.pageName, undefined, {numeric: true, sensitivity: 'base'}));
         
-        const vpSelector = document.getElementById('vuln-page-selector');
-        vpSelector.innerHTML = '';
-        vulnPages.forEach(p => {
-            const op = document.createElement('option');
-            op.value = p.pageName; op.textContent = p.pageName;
-            vpSelector.appendChild(op);
-        });
-        
-        loadVulnPageFromDB(vulnPages[0].pageName);
+		const initialVulnPage = renderVulnPageSelector(vulnPages, vulnPages[0].pageName);
+        loadVulnPageFromDB(initialVulnPage || vulnPages[0].pageName);
 
         const r_res = await getFromDB('tables', 'request');
         document.getElementById('request-tbody').innerHTML = '';
