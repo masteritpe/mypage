@@ -871,8 +871,9 @@ body.offline-mode header .btn i { display: none; }
                     <span style="font-weight: 600; font-size: 14px; margin-right: 10px;">작업 시트 선택:</span>
                     <select id="schedule-sheet-selector" class="input-modern" style="width: 250px; cursor: pointer;"><option value="">새 일정을 작성하거나 엑셀을 로드하세요.</option></select>
                     
-                    <button class="btn btn-secondary btn-edit-only" onclick="addNewScheduleSheet()" style="height: 40px; margin-left: 5px;"><i class="fas fa-plus"></i> 새 시트 추가</button>
+					<button class="btn btn-secondary btn-edit-only" onclick="addNewScheduleSheet()" style="height: 40px; margin-left: 5px;"><i class="fas fa-plus"></i> 새 시트 추가</button>
                     <button class="btn btn-secondary btn-edit-only" onclick="openSheetManagerModal()" style="height: 40px; margin-left: 5px;"><i class="fas fa-layer-group"></i> 시트 정리</button>
+					<button class="btn btn-secondary btn-edit-only" onclick="openScheduleSystemImportModal()" style="height: 40px; margin-left: 5px;" title="연락처(시스템별 담당자) 목록으로 기본 행 채우기"><i class="fas fa-address-book"></i> 시스템 불러오기</button>                  
                     <span id="schedule-file-name" style="display: none;"></span>
                 </div>
                 
@@ -1249,6 +1250,26 @@ body.offline-mode header .btn i { display: none; }
     </main>
 </div>
 
+<!-- 일정관리 시스템 불러오기 확인 모달 -->
+<div class="modal-overlay" id="schedule-system-import-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-address-book"></i> 시스템 불러오기</h3>
+            <div class="modal-close" onclick="closeScheduleSystemImportModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <p style="font-size: 14px; line-height: 1.6; color: var(--text-main);">
+                연락처(시스템별 담당자) 목록으로 현재 시트의 시스템 행을 채우시겠습니까?<br>
+                <span style="color: #dc2626; font-weight: 600;">(기존 입력 내용은 초기화됩니다.)</span>
+            </p>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeScheduleSystemImportModal()">취소</button>
+            <button class="btn btn-primary" onclick="confirmImportSystemsToSchedule()"><i class="fas fa-check"></i> 불러오기</button>
+        </div>
+    </div>
+</div>
+  
 <!-- 일정관리 새 시트 추가 모달 -->
 <div class="modal-overlay" id="sheet-create-modal">
     <div class="modal-content">
@@ -3873,13 +3894,13 @@ body.offline-mode header .btn i { display: none; }
         if(activeCard) activeCard.click();
     }
 
-    async function saveCurrentScheduleToDB() {
+	async function saveCurrentScheduleToDB() {
         if (!currentEditingSheetName) return;
         const rows = document.getElementById('schedule-tbody').querySelectorAll('tr');
         const data = Array.from(rows).map(tr => {
             const tds = tr.querySelectorAll('td');
             if(tds.length >= 9) {
-                const timeInput = tds[6].querySelector('input'); const monthInput = tds[7].querySelector('input');
+                const timeInput = tds[6].querySelector('select, input'); const monthInput = tds[7].querySelector('select, input');
                 return { no: tds[0].innerHTML.trim(), sys: tds[1].innerHTML.trim(), detail: tds[2].innerHTML.trim(), partner: tds[3].innerHTML.trim(), eng: tds[4].innerHTML.trim(), date: tds[5].innerHTML.trim(), time: timeInput ? timeInput.value.trim() : tds[6].innerHTML.trim(), month: monthInput ? monthInput.value.trim() : tds[7].innerHTML.trim(), note: tds[8].innerHTML.trim() };
             } return null;
         }).filter(Boolean);
@@ -4429,8 +4450,7 @@ body.offline-mode header .btn i { display: none; }
             const tds = tr.querySelectorAll('td');
             if(tds.length >= 9) {
                 const eng = tds[4].innerText.trim(); const date = tds[5].innerText.trim();
-                const timeInput = tds[6].querySelector('input'); const time = timeInput ? timeInput.value.trim() : tds[6].innerText.trim();
-                // 수정된 부분: date가 존재하고, 대소문자 구분 없이 'pass'가 아닐 경우에만 집계
+                const timeInput = tds[6].querySelector('select, input'); const time = timeInput ? timeInput.value.trim() : tds[6].innerText.trim();
                 if (date && date.toLowerCase() !== 'pass') { datesSet.add(date); if (!dataMap[date]) dataMap[date] = {}; if (!dataMap[date][time]) dataMap[date][time] = new Set(); if (eng) eng.split(',').map(e => e.trim()).forEach(e => { if(e) dataMap[date][time].add(e); }); }
             }
         });
@@ -4439,38 +4459,107 @@ body.offline-mode header .btn i { display: none; }
         let tbodyHtml = ''; if (dates.length === 0) tbodyHtml = `<tr><td colspan="2" style="text-align:center; color: var(--text-muted); padding: 20px;">상단 표에 일정을 입력하면 자동으로 집계됩니다.</td></tr>`; else { times.forEach(t => { tbodyHtml += `<tr><td style="text-align: center; font-weight: bold; background: #f8fafc;">${t}</td>`; dates.forEach(d => tbodyHtml += `<td style="text-align: center;">${dataMap[d] && dataMap[d][t] ? Array.from(dataMap[d][t]).join(', ') : ''}</td>`); tbodyHtml += `</tr>`; }); } document.getElementById('summary-tbody').innerHTML = tbodyHtml;
     }
 
-    function addScheduleRow(data = ['', '', '', '', '', '', '', '', '']) {
+	function addScheduleRow(data = ['', '', '', '', '', '', '', '', ''], skipSave = false) {
         const tr = document.createElement('tr');
+        const timeOptions = ['10시', '14시', '16시'];
+        const monthOptions = ['매월', '격월(홀수달)', '분기(3,6,9,12)'];
+
+        const buildSelectHtml = (options, rawVal) => {
+            const val = stripHTML(rawVal || '').trim();
+            const opts = [...options];
+            if (val && !opts.includes(val)) opts.push(val);
+            const optionsHtml = [`<option value="" ${val === '' ? 'selected' : ''}></option>`]
+                .concat(opts.map(opt => `<option value="${opt}" ${val === opt ? 'selected' : ''}>${opt}</option>`))
+                .join('');
+            return `<select class="status-select" onchange="saveCurrentScheduleToDB(); updateScheduleSummary();">${optionsHtml}</select>`;
+        };
+
         for(let i=0; i<9; i++) {
             const td = document.createElement('td');
-            if (i === 6) td.innerHTML = `<input type="text" list="time-list" value="${data[i] || ''}" spellcheck="false" style="width:100%; height:40px; border:1px solid transparent; text-align:center; background:transparent; font-family:inherit; font-size:15px; outline:none; border-radius:4px;" onfocus="this.style.background='#fff'; this.style.borderColor='var(--accent)';" onblur="this.style.background='transparent'; this.style.borderColor='transparent';">`;
-            else if (i === 7) td.innerHTML = `<input type="text" list="month-list" value="${data[i] || ''}" spellcheck="false" style="width:100%; height:40px; border:1px solid transparent; text-align:center; background:transparent; font-family:inherit; font-size:15px; outline:none; border-radius:4px;" onfocus="this.style.background='#fff'; this.style.borderColor='var(--accent)';" onblur="this.style.background='transparent'; this.style.borderColor='transparent';">`;
+            if (i === 6) td.innerHTML = buildSelectHtml(timeOptions, data[i]);
+            else if (i === 7) td.innerHTML = buildSelectHtml(monthOptions, data[i]);
             else { td.className = 'editable-cell'; td.contentEditable = "true"; td.setAttribute('spellcheck', 'false'); td.innerHTML = data[i] || ''; if([0, 5].includes(i)) td.style.textAlign = 'center'; }
             td.style.padding = [6,7].includes(i) ? "0" : ""; tr.appendChild(td);
         }
         const delTd = document.createElement('td'); delTd.className = 'no-print btn-edit-only'; delTd.style.textAlign = 'center'; delTd.innerHTML = `<button class="btn btn-danger" style="height:28px; padding:0 8px; font-size:13px;" onclick="this.closest('tr').remove(); updateScheduleSummary(); forceSaveAll(false);"><i class="fas fa-trash"></i></button>`; tr.appendChild(delTd);
         document.getElementById('schedule-tbody').appendChild(tr);
-		applyPassStyle(tr); // <-- 이 부분 추가        
-        updateScheduleSummary(); forceSaveAll(false);
-        applyLockState();
+        applyPassStyle(tr);
+
+        if (!skipSave) {
+            updateScheduleSummary();
+            forceSaveAll(false);
+            applyLockState();
+        }
     }
-  
-      // 일정 항목 'Pass' 입력 시 스타일 및 시간 선택 비활성화 적용 함수
+
+    function openScheduleSystemImportModal() {
+        const modal = document.getElementById('schedule-system-import-modal');
+        if (modal) modal.classList.add('active');
+    }
+
+    function closeScheduleSystemImportModal() {
+        const modal = document.getElementById('schedule-system-import-modal');
+        if (modal) modal.classList.remove('active');
+    }
+
+    async function confirmImportSystemsToSchedule() {
+        try {
+            let baseSystems = [];
+            if (typeof getBaseSystemsFromContactsOrFixed === 'function') {
+                baseSystems = await Promise.resolve(getBaseSystemsFromContactsOrFixed());
+            }
+
+            if (!Array.isArray(baseSystems) || baseSystems.length === 0) {
+                baseSystems = [];
+                document.querySelectorAll('#contact-manager-tbody tr').forEach((tr, idx) => {
+                    const tds = tr.querySelectorAll('td');
+                    if (tds.length >= 7) {
+                        const sys = stripHTML(tds[1].innerHTML).trim();
+                        const detail = stripHTML(tds[2].innerHTML).trim();
+                        const partner = stripHTML(tds[3].innerHTML).trim();
+                        const eng = stripHTML(tds[6].innerHTML).trim();
+                        if (sys || detail) baseSystems.push([String(idx + 1), sys, detail, partner, eng]);
+                    }
+                });
+                if (baseSystems.length === 0) {
+                    baseSystems = FIXED_16_SYSTEMS.map(s => [s[0], s[1], s[2], s[3], s[4]]);
+                }
+            }
+
+            const tbody = document.getElementById('schedule-tbody');
+            tbody.innerHTML = '';
+            baseSystems.forEach((sys, idx) => {
+                addScheduleRow([sys[0] || String(idx + 1), sys[1] || '', sys[2] || '', sys[3] || '', sys[4] || '', '', '', '', ''], true);
+            });
+
+            updateScheduleSummary();
+            await saveCurrentScheduleToDB();
+            applyLockState();
+            showToast('연락처(시스템별 담당자) 기준 시스템 목록을 불러왔습니다.');
+        } catch (err) {
+            console.error('시스템 불러오기 오류:', err);
+            alert('시스템 불러오기 중 오류가 발생했습니다. 콘솔(F12)을 확인해 주세요.');
+        } finally {
+            closeScheduleSystemImportModal();
+        }
+    }
+
+    // 일정 항목 'Pass' 입력 시 스타일 및 시간 선택 비활성화 적용 함수
     function applyPassStyle(tr) {
         const tds = tr.querySelectorAll('td');
         if (tds.length < 9) return;
 
         const dateCell = tds[5];
-        const timeInput = tds[6].querySelector('input');
+        const timeInput = tds[6].querySelector('select, input');
         const isPass = dateCell.innerText.trim().toLowerCase() === 'pass';
 
         if (isPass) {
-            tr.style.backgroundColor = '#e2e8f0'; // 라인 회색 변경
+            tr.style.backgroundColor = '#e2e8f0';
             tds.forEach(td => {
                 if(td.classList.contains('editable-cell')) td.style.backgroundColor = 'transparent'; 
             });
             if (timeInput) {
-                timeInput.value = ''; // 시간 초기화 (불필요하므로)
+                timeInput.value = '';
                 timeInput.disabled = true;
                 timeInput.style.pointerEvents = 'none';
             }
@@ -4480,7 +4569,7 @@ body.offline-mode header .btn i { display: none; }
                 if(td.classList.contains('editable-cell')) td.style.backgroundColor = '';
             });
             if (timeInput) {
-                timeInput.disabled = isLocked; // 잠금 상태에 따름
+                timeInput.disabled = isLocked;
                 timeInput.style.pointerEvents = 'auto';
             }
         }
