@@ -509,8 +509,8 @@
             cleanHtml = cleanHtml.replace(/(<br\s*\/?>\s*){3,}/gi, '<br><br>');
             
             // 4. 문자열 맨 앞과 맨 뒤에 있는 <br> 및 공백 완벽 제거
-            cleanHtml = cleanHtml.replace(/^(<br\s*\/?>|\s|&nbsp;|<p><\/p>|<div><\/div>)+/gi, '');
-            cleanHtml = cleanHtml.replace(/(<br\s*\/?>|\s|&nbsp;|<p><\/p>|<div><\/div>)+$/gi, '');
+            cleanHtml = cleanHtml.replace(/^(<br\s*\/?>|\s| |<p><\/p>|<div><\/div>)+/gi, '');
+            cleanHtml = cleanHtml.replace(/(<br\s*\/?>|\s| |<p><\/p>|<div><\/div>)+$/gi, '');
             
             return cleanHtml;
         }
@@ -559,7 +559,7 @@
                 insertHTMLAtCursor(sanitizeRichText(html));
             } else if (text) {
                 // 순수 텍스트의 경우 줄바꿈만 HTML용으로 치환하여 삽입
-                let textHtml = text.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+                let textHtml = text.replace(/</g, '<').replace(/>/g, '>').replace(/\n/g, '<br>');
                 insertHTMLAtCursor(textHtml);
             }
         });
@@ -1375,17 +1375,46 @@
             let updateCount = 0;
             const tx = currentDB.transaction(currentStoreName, 'readwrite');
             const store = tx.objectStore(currentStoreName);
+            const isHtmlTagSearch = /<\/?[a-zA-Z][a-zA-Z0-9]*(\s[^>]*)?\/?>/.test(searchText);
             
             targetRows.forEach(row => {
                 if(row.value && typeof row.value === 'object') {
                     let val = row.value[colName];
-                    if(typeof val === 'string' && val.includes(searchText)) {
-                        row.value[colName] = val.split(searchText).join(replaceText);
-                        
-                        if(currentKeyPath) store.put(row.value);
-                        else store.put(row.value, row.realKey);
-                        
-                        updateCount++;
+                    if(typeof val === 'string') {
+                        let updatedVal = val;
+                        let changed = false;
+                        const hasHtmlOrEntity = /<\/?[a-zA-Z][^>]*>|&(?:#\d+|#x[\da-fA-F]+|[a-zA-Z]+);/.test(val);
+
+                        if (hasHtmlOrEntity) {
+                            const temp = document.createElement('div');
+                            temp.innerHTML = val;
+                            const walker = document.createTreeWalker(temp, NodeFilter.SHOW_TEXT, null);
+                            let node;
+                            while ((node = walker.nextNode())) {
+                                if (node.nodeValue.includes(searchText)) {
+                                    node.nodeValue = node.nodeValue.split(searchText).join(replaceText);
+                                    changed = true;
+                                }
+                            }
+                            if (changed) {
+                                updatedVal = temp.innerHTML;
+                            } else if (isHtmlTagSearch && val.includes(searchText)) {
+                                updatedVal = val.split(searchText).join(replaceText);
+                                changed = true;
+                            }
+                        } else if (val.includes(searchText)) {
+                            updatedVal = val.split(searchText).join(replaceText);
+                            changed = true;
+                        }
+
+                        if (changed) {
+                            row.value[colName] = updatedVal;
+                            
+                            if(currentKeyPath) store.put(row.value);
+                            else store.put(row.value, row.realKey);
+                            
+                            updateCount++;
+                        }
                     }
                 }
             });
