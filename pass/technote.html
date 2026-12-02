@@ -82,6 +82,58 @@ header .brand i { font-size: 22px; color: var(--accent); }
 .input-modern:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-light); }
 .input-title-lg { font-size: 24px; font-weight: 700; height: 50px; border: none; border-bottom: 2px solid var(--border); padding: 0 4px; border-radius: 0; background: transparent; }
 
+/* Domain Combobox Dropdown */
+.domain-combo { position: relative; width: 100%; }
+.domain-combo .input-modern { padding-right: 34px; }
+.domain-combo-btn {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    width: 28px; height: 28px; border: none; background: transparent;
+    color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center;
+    border-radius: 4px; transition: 0.15s; font-size: 12px;
+}
+.domain-combo-btn:hover { background: #f1f5f9; color: var(--text-main); }
+.domain-dropdown {
+    position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+    background: #fff; border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.06);
+    max-height: 240px; overflow-y: auto; z-index: 250; display: none; padding: 4px;
+}
+.domain-dropdown.open { display: block; }
+.domain-option {
+    padding: 9px 12px; font-size: 14px; color: var(--text-main);
+    border-radius: 6px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+    transition: background 0.12s;
+}
+.domain-option:hover, .domain-option.active { background: var(--accent-light); color: var(--primary); font-weight: 600; }
+.domain-option-prefix { font-family: var(--font-code); font-size: 11px; color: var(--text-muted); background: #f1f5f9; padding: 2px 6px; border-radius: 4px; }
+.domain-option:hover .domain-option-prefix, .domain-option.active .domain-option-prefix { background: #fff; color: var(--accent); }  
+  
+/* Domain Combobox Dropdown */
+.domain-combo { position: relative; width: 100%; }
+.domain-combo .input-modern { padding-right: 34px; }
+.domain-combo-btn {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    width: 28px; height: 28px; border: none; background: transparent;
+    color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center;
+    border-radius: 4px; transition: 0.15s; font-size: 12px;
+}
+.domain-combo-btn:hover { background: #f1f5f9; color: var(--text-main); }
+.domain-dropdown {
+    position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+    background: #fff; border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.06);
+    max-height: 240px; overflow-y: auto; z-index: 250; display: none; padding: 4px;
+}
+.domain-dropdown.open { display: block; }
+.domain-option {
+    padding: 9px 12px; font-size: 14px; color: var(--text-main);
+    border-radius: 6px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+    transition: background 0.12s;
+}
+.domain-option:hover, .domain-option.active { background: var(--accent-light); color: var(--primary); font-weight: 600; }
+.domain-option-prefix { font-family: var(--font-code); font-size: 11px; color: var(--text-muted); background: #f1f5f9; padding: 2px 6px; border-radius: 4px; }
+.domain-option:hover .domain-option-prefix, .domain-option.active .domain-option-prefix { background: #fff; color: var(--accent); }
+
 /* === Quill Editor UI Overrides === */
 .ql-container.ql-snow { border: 1px solid var(--border) !important; border-radius: 8px !important; font-family: var(--font-ui) !important; background: #fff; transition: 0.2s; }
 .ql-container.ql-snow:focus-within { border-color: var(--accent) !important; box-shadow: 0 0 0 3px var(--accent-light); }
@@ -419,8 +471,11 @@ header .brand i { font-size: 22px; color: var(--accent); }
                 <div class="form-group grid-cols-3">
                     <div>
                         <div class="section-label"><i class="fas fa-tag"></i> DOMAIN</div>
-                        <input list="domain-options" id="inp-domain" class="input-modern" placeholder="도메인 선택">
-                        <datalist id="domain-options"></datalist>
+                        <div class="domain-combo" id="domain-combo">
+                            <input type="text" id="inp-domain" class="input-modern" placeholder="도메인 선택" autocomplete="off">
+                            <button type="button" class="domain-combo-btn" id="btn-domain-toggle" tabindex="-1" aria-label="도메인 목록 열기"><i class="fas fa-caret-down"></i></button>
+                            <div class="domain-dropdown" id="domain-dropdown"></div>
+                        </div>
                     </div>
                     <div>
                         <div class="section-label"><i class="fas fa-fingerprint"></i> ID</div>
@@ -877,6 +932,7 @@ const DEFAULT_DOMAINS = [
 let domainMap = [...DEFAULT_DOMAINS];
 let currentFiles = [];
 let currentLinks = [];
+let domainActiveIdx = -1;
 
 const DB = {
     name: 'TechNoteDB', version: 1, store: 'notes', db: null,
@@ -1037,19 +1093,87 @@ const App = {
     },
     
     loadSettings: function() {
-        const stored = localStorage.getItem('TECH_EXEC_DOMAINS');
-        if (stored) domainMap = JSON.parse(stored);
+        try {
+            const stored = localStorage.getItem('TECH_EXEC_DOMAINS');
+            if (stored) {
+                const parsed = JSON.parse(stored);
+                if (Array.isArray(parsed) && parsed.length > 0) domainMap = parsed;
+            }
+        } catch (e) {
+            domainMap = [...DEFAULT_DOMAINS];
+        }
         this.renderDomainOpts();
     },
     
     renderDomainOpts: function() {
-        const dl = document.getElementById('domain-options');
         const sel = document.getElementById('filter-domain');
-        dl.innerHTML = ''; sel.innerHTML = '<option value="">전체 도메인</option>';
+        sel.innerHTML = '<option value="">전체 도메인</option>';
         domainMap.forEach(d => {
-            const op = document.createElement('option'); op.value = d.name; dl.appendChild(op);
             const op2 = document.createElement('option'); op2.value = d.name; op2.textContent = d.name; sel.appendChild(op2);
         });
+        this.renderDomainDropdown('');
+    },
+
+    renderDomainDropdown: function(filterText = '') {
+        const dd = document.getElementById('domain-dropdown');
+        if (!dd) return;
+        const q = (filterText || '').trim().toLowerCase();
+        const filtered = q
+            ? domainMap.filter(d => d.name.toLowerCase().includes(q) || (d.prefix && d.prefix.toLowerCase().includes(q)))
+            : domainMap;
+
+        dd.innerHTML = '';
+        domainActiveIdx = -1;
+
+        if (filtered.length === 0) {
+            dd.classList.remove('open');
+            return;
+        }
+
+        filtered.forEach(d => {
+            const opt = document.createElement('div');
+            opt.className = 'domain-option';
+            opt.dataset.value = d.name;
+            opt.innerHTML = `<span>${d.name}</span><span class="domain-option-prefix">${d.prefix || ''}</span>`;
+            opt.onmousedown = (e) => {
+                e.preventDefault();
+                this.selectDomainOption(d.name);
+            };
+            dd.appendChild(opt);
+        });
+    },
+
+    openDomainDropdown: function(showAll = false) {
+        const dd = document.getElementById('domain-dropdown');
+        const inp = document.getElementById('inp-domain');
+        if (!dd || !inp) return;
+        this.renderDomainDropdown(showAll ? '' : inp.value);
+        if (dd.children.length > 0) dd.classList.add('open');
+    },
+
+    closeDomainDropdown: function() {
+        const dd = document.getElementById('domain-dropdown');
+        if (dd) dd.classList.remove('open');
+        domainActiveIdx = -1;
+    },
+
+    selectDomainOption: function(name) {
+        const inp = document.getElementById('inp-domain');
+        if (!inp) return;
+        inp.value = name;
+        this.applyDomainAutoId(name);
+        this.closeDomainDropdown();
+    },
+
+    applyDomainAutoId: function(val) {
+        const found = domainMap.find(d => d.name === val);
+        const idBox = document.getElementById('inp-id');
+        if (found && (!idBox.value || /^[A-Z]+-\d{3}$/.test(idBox.value))) {
+            const max = this.state.items.filter(i => i.domain === val && i.docId.startsWith(found.prefix)).reduce((acc, cur) => {
+                const num = parseInt(cur.docId.split('-')[1] || 0); return Math.max(acc, num);
+            }, 0);
+            idBox.value = `${found.prefix}-${String(max + 1).padStart(3, '0')}`;
+        }
     },
 
     bindEvents: function() {
@@ -1068,15 +1192,44 @@ const App = {
         $('search-input').onkeyup = e => { this.state.search = e.target.value.toLowerCase(); this.renderList(); };
         $('filter-domain').onchange = e => { this.state.filter = e.target.value; this.renderList(); };
         
+        $('inp-domain').onfocus = () => this.openDomainDropdown(true);
+        $('inp-domain').onclick = () => this.openDomainDropdown(true);
         $('inp-domain').oninput = e => {
-            const val = e.target.value; const found = domainMap.find(d => d.name === val); const idBox = $('inp-id');
-            if (found && (!idBox.value || /^[A-Z]+-\d{3}$/.test(idBox.value))) {
-                 const max = this.state.items.filter(i => i.domain === val && i.docId.startsWith(found.prefix)).reduce((acc, cur) => {
-                     const num = parseInt(cur.docId.split('-')[1] || 0); return Math.max(acc, num);
-                 }, 0);
-                 idBox.value = `${found.prefix}-${String(max + 1).padStart(3, '0')}`;
+            this.applyDomainAutoId(e.target.value);
+            this.openDomainDropdown(false);
+        };
+        $('inp-domain').onkeydown = e => {
+            const dd = $('domain-dropdown');
+            const opts = dd ? Array.from(dd.querySelectorAll('.domain-option')) : [];
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (!dd.classList.contains('open')) { this.openDomainDropdown(true); return; }
+                if (!opts.length) return;
+                domainActiveIdx = (domainActiveIdx + 1) % opts.length;
+                opts.forEach((o, i) => o.classList.toggle('active', i === domainActiveIdx));
+                opts[domainActiveIdx].scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (!dd.classList.contains('open') || !opts.length) return;
+                domainActiveIdx = (domainActiveIdx - 1 + opts.length) % opts.length;
+                opts.forEach((o, i) => o.classList.toggle('active', i === domainActiveIdx));
+                opts[domainActiveIdx].scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'Enter' && dd.classList.contains('open') && domainActiveIdx >= 0 && opts[domainActiveIdx]) {
+                e.preventDefault();
+                this.selectDomainOption(opts[domainActiveIdx].dataset.value);
+            } else if (e.key === 'Escape') {
+                this.closeDomainDropdown();
             }
         };
+        $('btn-domain-toggle').onmousedown = e => {
+            e.preventDefault();
+            const dd = $('domain-dropdown');
+            if (dd.classList.contains('open')) this.closeDomainDropdown();
+            else { $('inp-domain').focus(); this.openDomainDropdown(true); }
+        };
+        document.addEventListener('mousedown', e => {
+            if (!e.target.closest('#domain-combo')) this.closeDomainDropdown();
+        });
 
         $('inp-file').onchange = e => this.handleFile(e.target.files[0]);
         $('btn-add-link').onclick = () => { currentLinks.push({title:'', url:''}); this.renderLinks(); };
@@ -1500,6 +1653,7 @@ const App = {
         document.getElementById('editor-status').innerHTML = '';
         
         ['inp-uid','inp-id','inp-source','inp-title', 'inp-domain'].forEach(id=>document.getElementById(id).value='');
+        this.closeDomainDropdown();
         quillBody.setContents([]);
         quillNote.setContents([]);
         
@@ -1524,6 +1678,7 @@ const App = {
         
         document.getElementById('inp-uid').value = item.uid;
         document.getElementById('inp-domain').value = item.domain || '';
+        this.closeDomainDropdown();
         document.getElementById('inp-id').value = item.docId || '';
         document.getElementById('inp-source').value = item.source || '';
         document.getElementById('inp-title').value = item.title || '';
@@ -1721,7 +1876,7 @@ const App = {
 // ===========================================================================
 window.TMS = (function() {
     const $ = (sel) => document.querySelector(sel);
-    const escMap = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+	const escMap = { '&': '\x26amp;', '<': '\x26lt;', '>': '\x26gt;', '"': '\x26quot;', "'": '\x26#39;' };
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, ch => escMap[ch]);
 
     let activeTab = 'chunk';
