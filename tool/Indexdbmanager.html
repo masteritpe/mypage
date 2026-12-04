@@ -1513,11 +1513,11 @@
                     연결된 <strong id="restoreTargetDB" style="color:var(--primary);">DB 없음</strong>에 데이터를 복구합니다.<br>
                     <span style="color:var(--danger); font-weight:600;">주의: 키가 중복되면 덮어씌워지며, 대용량 변환에 시간이 걸릴 수 있습니다.</span>
                 </div>
-                <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileRestore').click()">
+				<div class="drop-zone" id="dropZone" onclick="document.getElementById('fileRestore').click()">
                     <div style="font-size:30px;">📂</div>
-                    <p>JSON 파일 선택 또는 여기에 드래그</p>
+                    <p>JSON 파일 선택 또는 여기에 드래그 (분할 백업 다중 선택 가능)</p>
                     <span id="selectedFileName">선택된 파일 없음</span>
-                    <input type="file" id="fileRestore" accept=".json" style="display:none" onchange="BackupService.handleFileSelect(this)">
+                    <input type="file" id="fileRestore" accept=".json" multiple style="display:none" onchange="BackupService.handleFileSelect(this)">
                 </div>
                 <div id="restoreProgress" style="display:none; padding:10px; background:var(--primary-soft); border-radius:6px; font-size:12.5px; text-align:center; color:var(--primary); font-weight:600;">
                     ⏳ 데이터 분석 및 복구 중...
@@ -1576,7 +1576,7 @@
                 editIndex: -1
             },
 
-            restoreFile: null,
+			restoreFiles: [],
             blobUrls: [],
 
             revokeBlobUrls() {
@@ -1612,7 +1612,7 @@
          * 2. Toast: 비차단 알림 시스템
          * ===================================================================== */
         const Toast = {
-            show(message, type = 'default') {
+            show(message, type = 'default', duration = 2400) {
                 const container = document.getElementById('toastContainer');
                 const el = document.createElement('div');
                 el.className = `toast ${type}`;
@@ -1624,7 +1624,7 @@
                     el.style.transform = 'translateY(6px)';
                     el.style.transition = 'all 0.2s';
                     setTimeout(() => el.remove(), 220);
-                }, 2400);
+                }, duration);
             }
         };
 
@@ -1819,10 +1819,23 @@
                         const cursor = e.target.result;
                         if (cursor && results.length < limit) {
                             const val = cursor.value;
-                            if (!store.keyPath && val && typeof val === 'object') {
-                                val.__idb_out_key = cursor.key;
+                            if (!store.keyPath) {
+                                const isPlainObj = val && typeof val === 'object'
+                                    && !Array.isArray(val)
+                                    && !(val instanceof Blob)
+                                    && !(val instanceof File)
+                                    && !(val instanceof Date)
+                                    && !(val instanceof ArrayBuffer)
+                                    && !ArrayBuffer.isView(val);
+                                if (isPlainObj) {
+                                    val.__idb_out_key = cursor.key;
+                                    results.push(val);
+                                } else {
+                                    results.push({ __type: 'OutOfLineRecord', __idb_out_key: cursor.key, value: val });
+                                }
+                            } else {
+                                results.push(val);
                             }
-                            results.push(val);
                             nextLastKey = cursor.key;
                             cursor.continue();
                         } else {
@@ -2856,9 +2869,9 @@
                 BackupService.renderHistory();
             },
 
-            openRestore() {
+			openRestore() {
                 if (!AppState.db) return Toast.show('DB를 먼저 연결하세요.', 'danger');
-                AppState.restoreFile = null;
+                AppState.restoreFiles = [];
                 document.getElementById('fileRestore').value = '';
                 document.getElementById('selectedFileName').innerText = '선택된 파일 없음';
                 document.getElementById('btnRestoreRun').disabled = true;
@@ -2903,6 +2916,38 @@
                     </div>`).join('');
             },
 
+            _hasBinaryField(val, depth = 0) {
+                if (!val || depth > 3) return false;
+                if (val instanceof Blob || val instanceof File || val instanceof ArrayBuffer || ArrayBuffer.isView(val)) return true;
+                if (Array.isArray(val)) {
+                    for (let i = 0; i < Math.min(val.length, 5); i++) {
+                        if (this._hasBinaryField(val[i], depth + 1)) return true;
+                    }
+                    return false;
+                }
+                if (typeof val === 'object') {
+                    for (const k of Object.keys(val)) {
+                        if (this._hasBinaryField(val[k], depth + 1)) return true;
+                    }
+                }
+                return false;
+            },
+
+            async _orderStoresForBackup(db, storeNames) {
+                const lightStores = [];
+                const heavyStores = [];
+                for (const name of storeNames) {
+                    try {
+                        const { results } = await IDBRepository.fetchBatch(db, name, null, 3);
+                        if (results.some(r => this._hasBinaryField(r))) heavyStores.push(name);
+                        else lightStores.push(name);
+                    } catch {
+                        lightStores.push(name);
+                    }
+                }
+                return [...lightStores, ...heavyStores];
+            },
+
             async serializeValue(val) {
                 if (val instanceof Blob || val instanceof File) {
                     const chunkSize = 5 * 1024 * 1024;
@@ -2911,13 +2956,19 @@
                         const slice = val.slice(offset, offset + chunkSize);
                         const base64 = await new Promise((resolve, reject) => {
                             const r = new FileReader();
-                            r.onloadend = () => resolve(r.result.indexOf(',') !== -1 ? r.result.split(',')[1] : (r.result || ''));
+                            r.onloadend = () => {
+                                const res = typeof r.result === 'string' ? r.result : '';
+                                resolve(res.indexOf(',') !== -1 ? res.split(',')[1] : res);
+                            };
                             r.onerror = reject;
                             r.readAsDataURL(slice);
                         });
                         chunks.push(base64);
                     }
                     return { __type: 'ChunkedBlob', mime: val.type, dataChunks: chunks, name: val.name || '' };
+                }
+                if (val instanceof Date) {
+                    return { __type: 'Date', value: val.toISOString() };
                 }
                 if (Array.isArray(val)) {
                     const arr = new Array(val.length);
@@ -2935,6 +2986,16 @@
 
             async deserializeValue(val) {
                 if (!val || typeof val !== 'object') return val;
+                if (val.__type === 'Date') {
+                    return new Date(val.value);
+                }
+                if (val.__type === 'OutOfLineRecord') {
+                    return {
+                        __type: 'OutOfLineRecord',
+                        __idb_out_key: await this.deserializeValue(val.__idb_out_key),
+                        value: await this.deserializeValue(val.value)
+                    };
+                }
                 if (val.__type === 'Blob') {
                     const blob = await (await fetch(val.data)).blob();
                     return val.name ? new File([blob], val.name, { type: val.mime }) : blob;
@@ -2963,10 +3024,10 @@
 
                 const db = AppState.db;
                 const dbName = db.name;
-                const stores = Array.from(db.objectStoreNames);
+                const stores = await this._orderStoresForBackup(db, Array.from(db.objectStoreNames));
                 const MAX_CHUNK_LENGTH = 100 * 1024 * 1024;
 
-                let partIndex = 1, jsonParts = [], stringBuffer = '', currentChunkSize = 0, activeStore = null, isFirstItem = true;
+                let partIndex = 1, jsonParts = [], stringBuffer = '', currentChunkSize = 0, activeStore = null, isFirstItem = true, chunkOpen = false;
 
                 const flushBuffer = () => {
                     if (stringBuffer.length > 0) {
@@ -2986,8 +3047,13 @@
                             for (let i = 0; i < val.length; i += LIMIT) pushStr(JSON.stringify(val.substring(i, i + LIMIT)).slice(1, -1));
                             pushStr('"');
                         } else pushStr(JSON.stringify(val));
-                    } else if (typeof val === 'number' || typeof val === 'boolean') pushStr(String(val));
-                    else if (Array.isArray(val)) {
+                    } else if (typeof val === 'number') {
+                        pushStr(Number.isFinite(val) ? String(val) : 'null');
+                    } else if (typeof val === 'boolean') {
+                        pushStr(String(val));
+                    } else if (typeof val === 'bigint') {
+                        pushStr(JSON.stringify(val.toString()));
+                    } else if (Array.isArray(val)) {
                         pushStr('[');
                         for (let i = 0; i < val.length; i++) { streamStringify(val[i]); if (i < val.length - 1) pushStr(','); }
                         pushStr(']');
@@ -3003,16 +3069,24 @@
                             }
                             pushStr('}');
                         }
+                    } else {
+                        pushStr('null');
                     }
                 };
 
-                const startNewChunk = (storeName) => {
-                    jsonParts = []; stringBuffer = ''; currentChunkSize = 0;
-                    pushStr(`{"database":"${dbName}","version":${db.version},"exportedAt":"${new Date().toISOString()}","part":${partIndex},"stores":{"${storeName}":[`);
-                    activeStore = storeName; isFirstItem = true;
+                const ensureChunkStarted = (storeName) => {
+                    if (!chunkOpen) {
+                        jsonParts = []; stringBuffer = ''; currentChunkSize = 0;
+                        pushStr(`{"database":${JSON.stringify(dbName)},"version":${db.version},"exportedAt":${JSON.stringify(new Date().toISOString())},"part":${partIndex},"stores":{${JSON.stringify(storeName)}:[`);
+                        activeStore = storeName; isFirstItem = true; chunkOpen = true;
+                    } else if (activeStore !== storeName) {
+                        pushStr(`],${JSON.stringify(storeName)}:[`);
+                        activeStore = storeName; isFirstItem = true;
+                    }
                 };
 
-                const closeAndDownloadChunk = () => {
+                const closeAndDownloadChunk = async () => {
+                    if (!chunkOpen) return;
                     pushStr(']}}'); flushBuffer();
                     const blob = new Blob(jsonParts, { type: 'application/json' });
                     const now = new Date();
@@ -3024,16 +3098,17 @@
                     const a = document.createElement('a');
                     a.href = url; a.download = fileName;
                     document.body.appendChild(a); a.click(); document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
+                    setTimeout(() => URL.revokeObjectURL(url), 60000);
 
                     this.addHistory({ dbName, date: now.toLocaleString(), fileName, size: `${(blob.size / 1024).toFixed(1)} KB` });
-                    partIndex++; jsonParts = []; stringBuffer = ''; currentChunkSize = 0;
+                    partIndex++; jsonParts = []; stringBuffer = ''; currentChunkSize = 0; activeStore = null; isFirstItem = true; chunkOpen = false;
+                    await new Promise(r => setTimeout(r, 450));
                 };
 
                 try {
                     for (const storeName of stores) {
-                        if (jsonParts.length === 0 && stringBuffer.length === 0) startNewChunk(storeName);
-                        else if (activeStore !== storeName) { pushStr(`], "${storeName}":[`); activeStore = storeName; isFirstItem = true; }
+                        btn.innerText = `⏳ 백업 생성 중... (${storeName} · part${partIndex})`;
+                        ensureChunkStarted(storeName);
 
                         let lastKey = null;
                         while (true) {
@@ -3041,20 +3116,26 @@
                             if (results.length === 0) break;
                             lastKey = nextKey;
                             for (const item of results) {
+                                ensureChunkStarted(storeName);
                                 const processed = await this.serializeValue(item);
                                 if (!isFirstItem) pushStr(',');
                                 streamStringify(processed);
                                 isFirstItem = false;
                                 if (currentChunkSize + stringBuffer.length > MAX_CHUNK_LENGTH) {
-                                    closeAndDownloadChunk();
-                                    startNewChunk(storeName);
+                                    await closeAndDownloadChunk();
+                                    btn.innerText = `⏳ 백업 생성 중... (${storeName} · part${partIndex})`;
                                 }
                             }
                         }
                     }
-                    if (jsonParts.length > 0 || stringBuffer.length > 0) closeAndDownloadChunk();
+                    if (chunkOpen) await closeAndDownloadChunk();
                     this.renderHistory();
-                    Toast.show('백업 파일 다운로드가 완료되었습니다.', 'success');
+                    const totalParts = partIndex - 1;
+                    if (totalParts > 1) {
+                        Toast.show(`총 ${totalParts}개 분할 백업 파일 다운로드가 완료되었습니다. (복구 시 모든 part 파일을 함께 선택하세요)`, 'success', 4500);
+                    } else {
+                        Toast.show('백업 파일 다운로드가 완료되었습니다.', 'success');
+                    }
                 } catch (e) {
                     Toast.show('백업 오류: ' + e.message, 'danger');
                 } finally {
@@ -3063,67 +3144,199 @@
                 }
             },
 
-            handleFileSelect(input) {
-                const file = input.files[0];
-                AppState.restoreFile = file || null;
-                document.getElementById('selectedFileName').innerText = file ? `${file.name} (${(file.size/1024).toFixed(1)} KB)` : '선택된 파일 없음';
-                document.getElementById('btnRestoreRun').disabled = !file;
+            handleFiles(fileList) {
+                const files = Array.from(fileList || []).sort((a, b) =>
+                    a.name.localeCompare(b.name, undefined, { numeric: true })
+                );
+                AppState.restoreFiles = files;
+
+                if (files.length === 0) {
+                    document.getElementById('selectedFileName').innerText = '선택된 파일 없음';
+                } else if (files.length === 1) {
+                    document.getElementById('selectedFileName').innerText = `${files[0].name} (${(files[0].size / 1024).toFixed(1)} KB)`;
+                } else {
+                    const totalKB = files.reduce((sum, f) => sum + f.size, 0) / 1024;
+                    document.getElementById('selectedFileName').innerText = `${files.length}개 파일 선택됨 (${totalKB.toFixed(1)} KB)`;
+                }
+                document.getElementById('btnRestoreRun').disabled = files.length === 0;
             },
 
-            executeRestore() {
-                if (!AppState.restoreFile || !AppState.db) return;
-                const reader = new FileReader();
-                reader.onload = async (e) => {
-                    const prog = document.getElementById('restoreProgress');
-                    const btn = document.getElementById('btnRestoreRun');
-                    prog.style.display = 'block'; btn.disabled = true;
+            handleFileSelect(input) {
+                this.handleFiles(input.files);
+            },
 
-                    try {
-                        const json = JSON.parse(e.target.result);
+            readFileAsText(file) {
+                return new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = (e) => resolve(e.target.result);
+                    reader.onerror = () => reject(new Error(`파일 읽기 실패: ${file.name}`));
+                    reader.readAsText(file);
+                });
+            },
+
+            async executeRestore() {
+                const files = AppState.restoreFiles || [];
+                if (files.length === 0 || !AppState.db) return;
+
+                const prog = document.getElementById('restoreProgress');
+                const btn = document.getElementById('btnRestoreRun');
+                prog.style.display = 'block';
+                btn.disabled = true;
+
+                const dbStoreNames = Array.from(AppState.db.objectStoreNames);
+                const restoredSummary = {};
+                const failedSummary = {};
+                const seenStores = new Set();
+                const skippedStores = new Set();
+                let hasSplitPart = false;
+
+                try {
+                    for (let fIdx = 0; fIdx < files.length; fIdx++) {
+                        const file = files[fIdx];
+                        if (/_part\d+\.json$/i.test(file.name)) hasSplitPart = true;
+                        prog.innerText = `⏳ [${fIdx + 1}/${files.length}] ${file.name} 분석 중...`;
+
+                        const text = await this.readFileAsText(file);
+                        const json = JSON.parse(text);
+
                         let storeDataMap = {};
                         if (Array.isArray(json)) {
                             if (!AppState.store.name) throw new Error('단일 파일을 복구하려면 좌측에서 대상 테이블을 먼저 선택하세요.');
-                            if (!confirm(`선택한 파일을 [${AppState.store.name}]에 복구하시겠습니까?`)) return;
+                            if (fIdx === 0 && !confirm(`선택한 파일을 [${AppState.store.name}]에 복구하시겠습니까?`)) return;
                             storeDataMap[AppState.store.name] = json;
-                        } else if (json.stores) {
+                        } else if (json && typeof json === 'object' && json.stores && typeof json.stores === 'object') {
+                            if (json.part !== undefined) hasSplitPart = true;
                             storeDataMap = json.stores;
+                        } else if (json && typeof json === 'object') {
+                            const matchedKeys = Object.keys(json).filter(k =>
+                                dbStoreNames.includes(k) || dbStoreNames.some(s => s.toLowerCase() === k.toLowerCase())
+                            );
+                            if (matchedKeys.length === 0) throw new Error('지원되지 않는 파일 형식입니다.');
+                            matchedKeys.forEach(k => { storeDataMap[k] = json[k]; });
                         } else {
                             throw new Error('지원되지 않는 파일 형식입니다.');
                         }
 
-                        for (const storeName of Object.keys(storeDataMap)) {
-                            if (!AppState.db.objectStoreNames.contains(storeName)) continue;
-                            const processed = await Promise.all(storeDataMap[storeName].map(r => this.deserializeValue(r)));
-                            const { keyPath } = IDBRepository.getStoreMeta(AppState.db, storeName);
-                            await new Promise((resolve, reject) => {
-                                const tx = AppState.db.transaction(storeName, 'readwrite');
-                                const store = tx.objectStore(storeName);
-                                for (const item of processed) {
-                                    if (keyPath) store.put(item);
-                                    else {
-                                        let key = item.__idb_out_key;
-                                        if (key !== undefined) delete item.__idb_out_key;
-                                        else key = item.id || item._id || item.idx || item.key;
-                                        if (key !== undefined) store.put(item, key);
-                                        else store.put(item);
-                                    }
-                                }
-                                tx.oncomplete = resolve;
-                                tx.onerror = (err) => reject(err.target.error);
-                            });
-                        }
+                        for (const rawStoreName of Object.keys(storeDataMap)) {
+                            const targetStoreName = dbStoreNames.includes(rawStoreName)
+                                ? rawStoreName
+                                : dbStoreNames.find(s => s.toLowerCase() === rawStoreName.toLowerCase());
 
-                        Toast.show('데이터 복구가 완료되었습니다.', 'success');
-                        ModalManager.close('restoreModal');
-                        await App.refreshStoreMetas();
-                        if (AppState.store.name) App.performSearch(true);
-                    } catch (err) {
-                        Toast.show('복구 실패: ' + err.message, 'danger');
-                    } finally {
-                        prog.style.display = 'none'; btn.disabled = false;
+                            if (!targetStoreName) {
+                                skippedStores.add(rawStoreName);
+                                continue;
+                            }
+
+                            seenStores.add(targetStoreName);
+                            const rawRecords = storeDataMap[rawStoreName];
+                            const records = Array.isArray(rawRecords)
+                                ? rawRecords
+                                : (rawRecords && typeof rawRecords === 'object' ? Object.values(rawRecords) : []);
+
+                            if (records.length === 0) continue;
+
+                            prog.innerText = `⏳ [${fIdx + 1}/${files.length}] ${targetStoreName} 복구 중 (${records.length}건)...`;
+
+                            const { keyPath, autoIncrement } = IDBRepository.getStoreMeta(AppState.db, targetStoreName);
+                            const BATCH_SIZE = 50;
+                            let okCount = 0;
+                            let errCount = 0;
+                            let firstErr = null;
+
+                            for (let i = 0; i < records.length; i += BATCH_SIZE) {
+                                const slice = records.slice(i, i + BATCH_SIZE);
+                                const processed = await Promise.all(slice.map(r => this.deserializeValue(r)));
+
+                                await new Promise((resolve, reject) => {
+                                    const tx = AppState.db.transaction(targetStoreName, 'readwrite');
+                                    const store = tx.objectStore(targetStoreName);
+
+                                    for (let item of processed) {
+                                        try {
+                                            let req;
+                                            let outKey;
+                                            if (item && typeof item === 'object' && item.__type === 'OutOfLineRecord') {
+                                                outKey = item.__idb_out_key;
+                                                item = item.value;
+                                            }
+                                            if (keyPath) {
+                                                if (item && typeof item === 'object' && '__idb_out_key' in item) {
+                                                    delete item.__idb_out_key;
+                                                }
+                                                req = store.put(item);
+                                            } else {
+                                                let key = outKey !== undefined ? outKey : (item && typeof item === 'object' ? item.__idb_out_key : undefined);
+                                                if (item && typeof item === 'object' && '__idb_out_key' in item) delete item.__idb_out_key;
+                                                if (key === undefined && item && typeof item === 'object') key = item.id ?? item._id ?? item.idx ?? item.key;
+
+                                                if (key !== undefined) req = store.put(item, key);
+                                                else if (autoIncrement) req = store.put(item);
+                                                else { errCount++; continue; }
+                                            }
+
+                                            req.onsuccess = () => { okCount++; };
+                                            req.onerror = (ev) => {
+                                                ev.preventDefault();
+                                                ev.stopPropagation();
+                                                if (!firstErr) firstErr = ev.target.error;
+                                                errCount++;
+                                            };
+                                        } catch (e) {
+                                            if (!firstErr) firstErr = e;
+                                            errCount++;
+                                        }
+                                    }
+
+                                    tx.oncomplete = resolve;
+                                    tx.onerror = (err) => reject(err.target.error);
+                                    tx.onabort = (err) => reject(err.target.error || new Error('트랜잭션이 중단되었습니다.'));
+                                });
+                            }
+
+                            if (firstErr) console.error(`[${targetStoreName}] 복구 오류 샘플:`, firstErr);
+                            restoredSummary[targetStoreName] = (restoredSummary[targetStoreName] || 0) + okCount;
+                            if (errCount > 0) failedSummary[targetStoreName] = (failedSummary[targetStoreName] || 0) + errCount;
+                        }
                     }
-                };
-                reader.readAsText(AppState.restoreFile);
+
+                    const summaryText = Object.entries(restoredSummary)
+                        .map(([name, cnt]) => `${name}: ${cnt}건`)
+                        .join(', ');
+                    const failText = Object.entries(failedSummary)
+                        .map(([name, cnt]) => `${name} ${cnt}건 실패`)
+                        .join(', ');
+                    const missingDbStores = dbStoreNames.filter(s => !seenStores.has(s));
+
+                    if (skippedStores.size > 0) {
+                        console.warn('DB에 존재하지 않아 건너뛴 스토어:', Array.from(skippedStores));
+                    }
+
+                    if (summaryText) {
+                        const warnings = [];
+                        if (failText) warnings.push(failText);
+                        if (missingDbStores.length > 0) {
+                            const partHint = hasSplitPart ? ' (나머지 part 파일이 누락되었는지 확인하세요)' : '';
+                            warnings.push(`파일에 없는 테이블 제외: ${missingDbStores.join(', ')}${partHint}`);
+                        }
+                        if (skippedStores.size > 0) {
+                            warnings.push(`DB에 없는 테이블 건너뜀: ${Array.from(skippedStores).join(', ')}`);
+                        }
+                        const msg = `복구 완료 (${summaryText})${warnings.length ? ` / 주의: ${warnings.join(' · ')}` : ''}`;
+                        Toast.show(msg, warnings.length ? 'default' : 'success', warnings.length ? 6000 : 2800);
+                    } else {
+                        Toast.show('복구된 데이터가 없습니다. 백업 파일 구조를 확인하세요.', 'danger');
+                    }
+
+                    ModalManager.close('restoreModal');
+                    await App.refreshStoreMetas();
+                    if (AppState.store.name) App.performSearch(true);
+                } catch (err) {
+                    Toast.show('복구 실패: ' + (err.message || err), 'danger');
+                } finally {
+                    prog.style.display = 'none';
+                    prog.innerText = '⏳ 데이터 분석 및 복구 중...';
+                    btn.disabled = false;
+                }
             },
 
             bindDropZone() {
@@ -3133,9 +3346,11 @@
                 dz.addEventListener('drop', e => {
                     e.preventDefault(); dz.classList.remove('dragover');
                     if (e.dataTransfer.files.length) {
-                        const input = document.getElementById('fileRestore');
-                        input.files = e.dataTransfer.files;
-                        this.handleFileSelect(input);
+                        try {
+                            const input = document.getElementById('fileRestore');
+                            input.files = e.dataTransfer.files;
+                        } catch { /* ignore read-only FileList assignment in older browsers */ }
+                        this.handleFiles(e.dataTransfer.files);
                     }
                 });
             }

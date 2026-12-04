@@ -1100,6 +1100,68 @@
     let globalMnemonicFilteredData = [];
     let currentItemFilterToken = 0;
 
+    // [성능 최적화] 키노트 목록 메타데이터 메모리 캐시 (대용량 본문/이미지 제외)
+    let notesMetaCache = [];
+    let isMetaCacheLoaded = false;
+
+    function extractMetaFromNote(note) {
+      const searchText = (note.items || []).map(item =>
+        [item.problem, item.lead, item.concept, item.solution]
+          .map(html => (html || '').replace(/<[^>]+>/g, ' '))
+          .join(' ')
+      ).join(' ').toLowerCase();
+
+      return {
+        id: note.id,
+        title: note.title || '',
+        date: note.date || new Date().toISOString(),
+        itemCount: (note.items && note.items.length) ? note.items.length : 0,
+        searchText: searchText
+      };
+    }
+
+    function loadNotesMetaCache() {
+      return new Promise((resolve) => {
+        const transaction = db.transaction(['notes'], 'readonly');
+        const store = transaction.objectStore('notes');
+        const request = store.openCursor();
+        const tempCache = [];
+
+        request.onsuccess = (e) => {
+          const cursor = e.target.result;
+          if (cursor) {
+            tempCache.push(extractMetaFromNote(cursor.value));
+            cursor.continue();
+          } else {
+            notesMetaCache = tempCache;
+            isMetaCacheLoaded = true;
+            resolve();
+          }
+        };
+      });
+    }
+
+    function upsertNoteMetaCache(note) {
+      const meta = extractMetaFromNote(note);
+      const idx = notesMetaCache.findIndex(m => m.id === meta.id);
+      if (idx > -1) notesMetaCache[idx] = meta;
+      else notesMetaCache.push(meta);
+    }
+
+    function removeNoteMetaCache(noteId) {
+      notesMetaCache = notesMetaCache.filter(m => m.id !== noteId);
+    }
+
+    function updateActiveNoteInList(noteId) {
+      const list = document.getElementById('noteList');
+      if (!list) return;
+      list.querySelectorAll('.note-item.active').forEach(el => el.classList.remove('active'));
+      if (noteId) {
+        const target = list.querySelector(`.note-item[data-id="${noteId}"]`);
+        if (target) target.classList.add('active');
+      }
+    }
+
     // --- 동기화 및 에러 방어 로직 (매우 중요) ---
     let isWindowLoaded = false;
     let isScriptsLoaded = false;
@@ -2647,6 +2709,7 @@
 
       container.innerHTML = '';
       quillInstances = {}; 
+      const frag = document.createDocumentFragment();
 
       for (let i = 1; i <= num; i++) {
         const itemData = currentNoteData.items[i-1];
@@ -2700,8 +2763,9 @@
             <div id="print-sol-wrapper-${i}"><div id="print-sol-${i}" class="print-sol ql-editor"></div></div>
           </div>
         `;
-        container.appendChild(card);
+        frag.appendChild(card);
       }
+      container.appendChild(frag);
     }
 
     function getCurrentNoteData() {
@@ -2726,12 +2790,7 @@
       const mainContent = document.getElementById('mainContent');
       const currentScroll = mainContent.scrollTop;
 
-      const isNewNote = !currentNoteId; 
-      const wasCompleted = currentNoteId && currentNoteData.title ? currentNoteData.title.endsWith('_COM') : false;
-
       const note = getCurrentNoteData();
-      const isCompleted = note.title.endsWith('_COM');
-      const titleChangedComState = !isNewNote && (wasCompleted !== isCompleted);
 
       const transaction = db.transaction(['notes'], 'readwrite');
       transaction.objectStore('notes').put(note);
@@ -2742,27 +2801,14 @@
         const newUrl = window.location.protocol + "//" + window.location.host + window.location.pathname + '?uid=' + currentNoteId;
         window.history.replaceState({path: newUrl}, '', newUrl);
 
-        if (isNewNote || titleChangedComState) {
-          renderNoteList(); 
-        } else {
-          const list = document.getElementById('noteList');
-          const existingLi = list ? list.querySelector(`.note-item[data-id="${note.id}"]`) : null;
-          
-          if (existingLi) {
-            const dateStr = new Date(note.date).toLocaleDateString('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-            existingLi.innerHTML = `<span class="note-title">${note.title}</span><span class="note-date">${dateStr}</span>`;
-            
-            list.querySelectorAll('.note-item').forEach(el => el.classList.remove('active'));
-            existingLi.classList.add('active');
-          } else {
-            renderNoteList(); 
-          }
+        // 현재 저장된 키노트 1건만 캐시에 반영 후 목록 즉시 갱신 (DB 재조회 없음)
+        upsertNoteMetaCache(note);
+        renderNoteList(false);
 
-          if (currentSidebarTab === 'items') {
-            executeItemFilter();
-          } else if (currentSidebarTab === 'mnemonics') {
-            fetchAllMnemonicsForSidebar();
-          }
+        if (currentSidebarTab === 'items') {
+          executeItemFilter();
+        } else if (currentSidebarTab === 'mnemonics') {
+          fetchAllMnemonicsForSidebar();
         }
         
         showToast('저장되었습니다');
@@ -2836,7 +2882,8 @@
               alert('새로운 키노트가 성공적으로 복원 및 추가되었습니다.'); 
             }
             currentNoteId = importedNote.id; 
-            renderNoteList().then(() => { loadNote(importedNote); }); 
+            upsertNoteMetaCache(importedNote);
+            renderNoteList(false).then(() => { loadNote(importedNote); }); 
           };
 
           transaction.onerror = (err) => {
@@ -2888,71 +2935,60 @@
       reader.readAsText(file);
     }
 
-    function renderNoteList() {
-      return new Promise((resolve) => {
-        const searchTerm = document.getElementById('searchInput').value.toLowerCase();
-        const transaction = db.transaction(['notes'], 'readonly');
-        const store = transaction.objectStore('notes');
-        const request = store.openCursor(); 
+    async function renderNoteList(forceReload = false) {
+      if (!isMetaCacheLoaded || forceReload) {
+        await loadNotesMetaCache();
+      }
 
-        const list = document.getElementById('noteList'); 
-        list.innerHTML = '';
+      const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+      const list = document.getElementById('noteList');
+      list.innerHTML = '';
 
-        let comCount = 0; let comProblems = 0; const matchedNotes = []; 
+      let comCount = 0;
+      let comProblems = 0;
+      const matchedNotes = [];
 
-        request.onsuccess = (e) => {
-          const cursor = e.target.result;
-          if (cursor) {
-            const note = cursor.value;
+      for (let i = 0; i < notesMetaCache.length; i++) {
+        const meta = notesMetaCache[i];
+        if (!matchesSeasonFilter(meta.title)) continue;
 
-            if (!matchesSeasonFilter(note.title)) { cursor.continue(); return; }
+        if (meta.title && meta.title.endsWith('_COM')) {
+          comCount++;
+          comProblems += meta.itemCount;
+        }
 
-            if (note.title && note.title.endsWith('_COM')) { 
-              comCount++; if (note.items) comProblems += note.items.length; 
-            }
+        if (showOnlyCompleted && (!meta.title || !meta.title.endsWith('_COM'))) continue;
 
-            let passFilter = true;
-            if (showOnlyCompleted && (!note.title || !note.title.endsWith('_COM'))) passFilter = false;
+        const isMatch = !searchTerm || meta.title.toLowerCase().includes(searchTerm) || meta.searchText.includes(searchTerm);
+        if (isMatch) matchedNotes.push(meta);
+      }
 
-            if (passFilter) {
-                let isMatch = note.title.toLowerCase().includes(searchTerm);
-                if (!isMatch && note.items) {
-                  isMatch = note.items.some(item => {
-                    const textToSearch = [item.problem, item.lead, item.concept, item.solution]
-                      .map(html => (html || '').replace(/<[^>]+>/g, '').toLowerCase()).join(' '); 
-                    return textToSearch.includes(searchTerm);
-                  });
-                }
-                if (isMatch) matchedNotes.push({ id: note.id, title: note.title, date: note.date });
-            }
-            cursor.continue(); 
-          } else {
-            const statsEl = document.getElementById('completionStats');
-            if (statsEl) {
-              if (comCount > 0) {
-                statsEl.innerHTML = `<i class="ph-fill ph-check-circle"></i> ${comCount}건 (${comProblems}제)`; 
-                statsEl.style.display = 'inline-flex';
-                if (showOnlyCompleted) statsEl.classList.add('active'); else statsEl.classList.remove('active');
-              } else { 
-                statsEl.style.display = 'none'; if(showOnlyCompleted) showOnlyCompleted = false; 
-              }
-            }
+      const statsEl = document.getElementById('completionStats');
+      if (statsEl) {
+        if (comCount > 0) {
+          statsEl.innerHTML = `<i class="ph-fill ph-check-circle"></i> ${comCount}건 (${comProblems}제)`;
+          statsEl.style.display = 'inline-flex';
+          if (showOnlyCompleted) statsEl.classList.add('active');
+          else statsEl.classList.remove('active');
+        } else {
+          statsEl.style.display = 'none';
+          if (showOnlyCompleted) showOnlyCompleted = false;
+        }
+      }
 
-            matchedNotes.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }));
-            
-            matchedNotes.forEach(meta => {
-              const li = document.createElement('li'); 
-              li.className = `note-item ${meta.id === currentNoteId ? 'active' : ''}`;
-              li.setAttribute('data-id', meta.id); 
-              const dateStr = new Date(meta.date).toLocaleDateString('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-              li.innerHTML = `<span class="note-title">${meta.title}</span><span class="note-date">${dateStr}</span>`;
-              li.onclick = () => loadNoteById(meta.id); 
-              list.appendChild(li);
-            });
-            resolve();
-          }
-        };
+      matchedNotes.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }));
+
+      const frag = document.createDocumentFragment();
+      matchedNotes.forEach(meta => {
+        const li = document.createElement('li');
+        li.className = `note-item ${meta.id === currentNoteId ? 'active' : ''}`;
+        li.setAttribute('data-id', meta.id);
+        const dateStr = new Date(meta.date).toLocaleDateString('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+        li.innerHTML = `<span class="note-title">${meta.title}</span><span class="note-date">${dateStr}</span>`;
+        li.onclick = () => loadNoteById(meta.id);
+        frag.appendChild(li);
       });
+      list.appendChild(frag);
     }
 
     function loadNoteById(noteId) {
@@ -2980,7 +3016,8 @@
       document.getElementById('itemCount').value = currentNoteData.items.length || 19;
       generateForms(currentNoteData.items.length || 19);
       
-      renderNoteList();
+      // 전체 목록 재렌더링 대신 active 클래스만 즉시 변경
+      updateActiveNoteInList(currentNoteId);
       setTimeout(() => { scrollToTop(); }, 50);
     }
 
@@ -2996,16 +3033,22 @@
       currentNoteData = { id: null, title: '', items: [] };
       document.getElementById('itemCount').value = 19; 
       generateForms(19); 
-      renderNoteList(); 
+      // 전체 목록 재렌더링 대신 active 표시만 해제
+      updateActiveNoteInList(null); 
       setTimeout(() => { scrollToTop(); }, 50);
     }
     
     function deleteCurrentNote() {
       if (!currentNoteId) return alert('저장된 문서가 아닙니다.');
       if (confirm('이 키노트를 정말 삭제하시겠습니까?')) {
+        const deletedId = currentNoteId;
         const transaction = db.transaction(['notes'], 'readwrite'); 
-        transaction.objectStore('notes').delete(currentNoteId);
-        transaction.oncomplete = () => { createNewNote(); };
+        transaction.objectStore('notes').delete(deletedId);
+        transaction.oncomplete = () => {
+          removeNoteMetaCache(deletedId);
+          renderNoteList(false);
+          createNewNote();
+        };
       }
     }
 
