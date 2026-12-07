@@ -1,0 +1,1863 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JSON 파일 비교</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" rel="stylesheet">
+<style>
+  /* =========================================================
+     눈이 편안한 저피로 컬러 팔레트 (Light / Dark 테마 지원)
+     ========================================================= */
+  :root[data-theme="light"] {
+    --bg: #f3f5f8;
+    --surface: #fcfcfd;
+    --surface-2: #f1f4f8;
+    --surface-hover: #f6f8fb;
+    --text: #1e293b;
+    --text-soft: #475569;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+
+    --accent: #3b6ef5;
+    --accent-hover: #2d5be0;
+    --accent-soft: #edf2ff;
+    --accent-border: #bfd1fe;
+
+    --excel: #1f7a4c;
+    --excel-hover: #18623d;
+
+    /* Diff Soft Tones (눈부심 최소화) */
+    --mod-bg: #fef8e7;
+    --mod-text: #92580c;
+    --mod-border: #f6e0a9;
+
+    --add-bg: #ecf9f0;
+    --add-line: #c2ebd0;
+    --add-text: #17663a;
+    --add-border: #bce5ca;
+    --add-gutter: #daf2e2;
+
+    --del-bg: #fdf0f0;
+    --del-line: #f9d0d0;
+    --del-text: #9b2226;
+    --del-border: #f5c6c6;
+    --del-gutter: #fae0e0;
+
+    --match-bg: #fde68a;
+    --match-text: #1e293b;
+    --match-active-bg: #f59e0b;
+    --match-active-text: #ffffff;
+
+    --hunk-bg: #f1f5f9;
+    --hunk-text: #475569;
+    --code-bg: #fcfcfd;
+    --shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #0f141c;
+    --surface: #161d27;
+    --surface-2: #1d2633;
+    --surface-hover: #222d3d;
+    --text: #e2e8f0;
+    --text-soft: #cbd5e1;
+    --muted: #8b9bb0;
+    --border: #263244;
+    --border-strong: #36465e;
+
+    --accent: #608eff;
+    --accent-hover: #4c7cf5;
+    --accent-soft: rgba(96, 142, 255, 0.14);
+    --accent-border: rgba(96, 142, 255, 0.35);
+
+    --excel: #238654;
+    --excel-hover: #2a9c63;
+
+    --mod-bg: rgba(245, 158, 11, 0.13);
+    --mod-text: #fbbf24;
+    --mod-border: rgba(245, 158, 11, 0.32);
+
+    --add-bg: rgba(34, 197, 94, 0.12);
+    --add-line: rgba(34, 197, 94, 0.30);
+    --add-text: #6ee7a0;
+    --add-border: rgba(34, 197, 94, 0.30);
+    --add-gutter: rgba(34, 197, 94, 0.18);
+
+    --del-bg: rgba(244, 63, 94, 0.13);
+    --del-line: rgba(244, 63, 94, 0.32);
+    --del-text: #fda4af;
+    --del-border: rgba(244, 63, 94, 0.30);
+    --del-gutter: rgba(244, 63, 94, 0.20);
+
+    --match-bg: rgba(250, 204, 21, 0.32);
+    --match-text: #fef08a;
+    --match-active-bg: #f59e0b;
+    --match-active-text: #0f141c;
+
+    --hunk-bg: #1b2432;
+    --hunk-text: #94a3b8;
+    --code-bg: #141a23;
+    --shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.55;
+    min-height: 100vh;
+    transition: background-color 0.2s ease, color 0.2s ease;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 커스텀 스크롤바 */
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+
+  .app {
+    max-width: 1380px;
+    margin: 0 auto;
+    padding: 20px 20px 64px;
+  }
+
+  /* 상단 헤더 */
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .brand h1 {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .brand p {
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* 버튼 */
+  .btn {
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+    font-family: inherit;
+  }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .btn-excel { background: var(--excel); color: #fff; }
+  .btn-excel:hover:not(:disabled) { background: var(--excel-hover); transform: translateY(-1px); }
+  .btn-ghost { background: var(--surface); color: var(--text); border-color: var(--border); }
+  .btn-ghost:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border-strong); }
+  .btn-icon { width: 36px; padding: 0; justify-content: center; }
+
+  /* 카드 */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    margin-bottom: 16px;
+  }
+
+  /* 업로드 섹션 */
+  .upload-card { padding: 16px; }
+  .upload-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 760px) {
+    .upload-grid { grid-template-columns: 1fr; }
+  }
+
+  .dropzone {
+    border: 1.5px dashed var(--border-strong);
+    border-radius: 11px;
+    padding: 14px 16px;
+    background: var(--surface-2);
+    cursor: pointer;
+    transition: all 0.16s ease;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .dropzone.loaded {
+    border-style: solid;
+    border-color: var(--accent-border);
+    background: var(--surface);
+  }
+  .dropzone input[type="file"] { display: none; }
+
+  .dz-info { min-width: 0; }
+  .dz-eyebrow {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    margin-bottom: 2px;
+  }
+  .dz-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dz-sub {
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 1px;
+  }
+  .dz-pill {
+    flex-shrink: 0;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .dropzone.loaded .dz-pill {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent);
+  }
+
+  /* 메인 탭 네비게이션 + 요약 바 */
+  .workspace-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .main-tabs {
+    display: inline-flex;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 7px 14px;
+    border-radius: 7px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: all 0.15s ease;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  }
+  .tab-count {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .tab-btn.active .tab-count {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .summary-pills {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .stat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 12px;
+    border: 1px solid transparent;
+  }
+  .stat-pill.mod { background: var(--mod-bg); color: var(--mod-text); border-color: var(--mod-border); }
+  .stat-pill.add { background: var(--add-bg); color: var(--add-text); border-color: var(--add-border); }
+  .stat-pill.del { background: var(--del-bg); color: var(--del-text); border-color: var(--del-border); }
+
+  /* 컨트롤 툴바 */
+  .sub-toolbar {
+    padding: 12px 18px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .ctrl-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  select, input[type="text"] {
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.15s ease;
+  }
+  select:focus, input[type="text"]:focus { border-color: var(--accent); }
+  select:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  .chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--text-soft);
+    cursor: pointer;
+    user-select: none;
+  }
+  .chk input { accent-color: var(--accent); cursor: pointer; width: 15px; height: 15px; }
+
+  .seg-group {
+    display: inline-flex;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 2px;
+  }
+  .seg-btn {
+    border: none;
+    background: transparent;
+    padding: 5px 11px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .seg-btn.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  /* 필터 칩 */
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    color: var(--text-soft);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: inherit;
+    transition: all 0.14s ease;
+  }
+  .chip:hover { border-color: var(--border-strong); }
+  .chip.active {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  /* Diff 검색 박스 */
+  .diff-search-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .diff-search-count {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    min-width: 44px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .diff-nav-btn {
+    width: 28px;
+    height: 34px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text-soft);
+    cursor: pointer;
+    display: inline-grid;
+    place-items: center;
+    font-size: 11px;
+    transition: all 0.14s ease;
+  }
+  .diff-nav-btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+  .diff-nav-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  /* 패널 표시 제어 */
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* =========================================================
+     1) 데이터 비교 테이블 (필드 / 항목 단위)
+     ========================================================= */
+  .scroll-area {
+    overflow: auto;
+    max-height: 64vh;
+    background: var(--surface);
+    border-bottom-left-radius: 14px;
+    border-bottom-right-radius: 14px;
+  }
+
+  table.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .data-table th {
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+    color: var(--muted);
+    font-weight: 700;
+    font-size: 12px;
+    text-align: left;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border);
+    z-index: 2;
+    white-space: nowrap;
+  }
+  .data-table td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+    word-break: break-word;
+    max-width: 380px;
+  }
+  .data-table tbody tr:hover td { background: var(--surface-hover); }
+
+  .tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .tag-mod { background: var(--mod-bg); color: var(--mod-text); border: 1px solid var(--mod-border); }
+  .tag-add { background: var(--add-bg); color: var(--add-text); border: 1px solid var(--add-border); }
+  .tag-del { background: var(--del-bg); color: var(--del-text); border: 1px solid var(--del-border); }
+
+  .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.2px;
+  }
+  .val-chip {
+    display: inline-block;
+    padding: 3px 7px;
+    border-radius: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    white-space: pre-wrap;
+    max-width: 100%;
+  }
+  .val-del { background: var(--del-bg); color: var(--del-text); }
+  .val-add { background: var(--add-bg); color: var(--add-text); }
+  .val-mod-old { background: var(--mod-bg); color: var(--mod-text); }
+  .val-mod-new { background: var(--accent-soft); color: var(--accent); }
+
+  /* =========================================================
+     2) FileDiff 뷰 (Unified & Split)
+     ========================================================= */
+  .diff-meta-bar {
+    padding: 8px 18px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  table.diff-table, table.split-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.62;
+    background: var(--code-bg);
+  }
+  table.split-table { table-layout: fixed; }
+
+  .diff-table td.ln, .split-table td.ln {
+    width: 48px;
+    min-width: 48px;
+    text-align: right;
+    padding: 2px 8px;
+    color: var(--muted);
+    user-select: none;
+    border-right: 1px solid var(--border);
+    font-size: 11.5px;
+  }
+  .diff-table td.sign {
+    width: 24px;
+    min-width: 24px;
+    text-align: center;
+    user-select: none;
+    font-weight: 700;
+  }
+  .diff-table td.code, .split-table td.code {
+    padding: 2px 12px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .split-table td.left-end { border-right: 2px solid var(--border); }
+
+  tr.line-ctx, .cell-ctx { background: var(--code-bg); color: var(--text); }
+  tr.line-ctx td.ln, .cell-ctx.ln { background: var(--surface-2); }
+
+  tr.line-del, .cell-del { background: var(--del-bg); color: var(--del-text); }
+  tr.line-del td.ln, .cell-del.ln { background: var(--del-gutter); color: var(--del-text); }
+  tr.line-del td.sign { color: var(--del-text); }
+
+  tr.line-add, .cell-add { background: var(--add-bg); color: var(--add-text); }
+  tr.line-add td.ln, .cell-add.ln { background: var(--add-gutter); color: var(--add-text); }
+  tr.line-add td.sign { color: var(--add-text); }
+
+  .cell-empty { background: var(--surface-2); }
+
+  tr.line-hunk { background: var(--hunk-bg); color: var(--hunk-text); }
+  tr.line-hunk td {
+    padding: 6px 12px;
+    font-size: 11.5px;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .inline-del {
+    background: var(--del-line);
+    border-radius: 3px;
+    padding: 0 2px;
+    font-weight: 700;
+  }
+  .inline-add {
+    background: var(--add-line);
+    border-radius: 3px;
+    padding: 0 2px;
+    font-weight: 700;
+  }
+
+  mark.diff-match {
+    background: var(--match-bg);
+    color: var(--match-text);
+    border-radius: 3px;
+    padding: 0 1px;
+  }
+  mark.diff-match.active {
+    background: var(--match-active-bg);
+    color: var(--match-active-text);
+    box-shadow: 0 0 0 1px var(--match-active-bg);
+  }
+
+  /* 빈 상태 */
+  .empty {
+    padding: 64px 20px;
+    text-align: center;
+    color: var(--muted);
+  }
+  .empty-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    color: var(--muted);
+    display: inline-grid;
+    place-items: center;
+    margin-bottom: 12px;
+  }
+  .empty strong {
+    display: block;
+    font-size: 15px;
+    color: var(--text);
+    margin-bottom: 5px;
+  }
+  .empty p {
+    font-size: 13px;
+    max-width: 440px;
+    margin: 0 auto;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- 상단 헤더 -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <path d="M9 15h6"/>
+          <path d="M12 12v6"/>
+        </svg>
+      </div>
+      <div>
+        <h1>JSON 비교</h1>
+        <p>데이터 항목 비교와 JSON FileDiff</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <button class="btn btn-ghost btn-icon" id="btnTheme" title="라이트 / 다크 테마 전환" aria-label="테마 전환">
+        <svg id="iconSun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg id="iconMoon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+      <button class="btn btn-excel" id="btnExport" disabled>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        통합 엑셀 저장 (.xlsx)
+      </button>
+      <button class="btn btn-ghost" id="btnReset">초기화</button>
+    </div>
+  </header>
+
+  <!-- 1. 파일 업로드 영역 -->
+  <section class="card upload-card">
+    <div class="upload-grid">
+      <div class="dropzone" id="dzPrev">
+        <input type="file" id="filePrev" accept=".json,application/json">
+        <div class="dz-info">
+          <div class="dz-eyebrow">Before · 기존 JSON 백업</div>
+          <div class="dz-title" id="prevTitle">기존 JSON 파일 선택 또는 드래그</div>
+          <div class="dz-sub" id="prevSub">배열([{...}]), 래퍼({data:[...]}), 객체맵({id:{...}}) 지원</div>
+        </div>
+        <span class="dz-pill" id="prevBadge">미선택</span>
+      </div>
+
+      <div class="dropzone" id="dzCurr">
+        <input type="file" id="fileCurr" accept=".json,application/json">
+        <div class="dz-info">
+          <div class="dz-eyebrow">After · 수정 JSON 백업</div>
+          <div class="dz-title" id="currTitle">수정 JSON 파일 선택 또는 드래그</div>
+          <div class="dz-sub" id="currSub">최신 JSON 백업 파일을 불러오면 자동 비교합니다</div>
+        </div>
+        <span class="dz-pill" id="currBadge">미선택</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. 통합 워크스페이스 카드 -->
+  <section class="card">
+    <div class="workspace-header">
+      <div class="main-tabs" id="mainTabs">
+        <button class="tab-btn active" data-tab="data">
+          데이터 변경 내역
+          <span class="tab-count" id="tabCntData">0</span>
+        </button>
+        <button class="tab-btn" data-tab="filediff">
+          JSON FileDiff
+          <span class="tab-count" id="tabCntDiff">0</span>
+        </button>
+      </div>
+
+      <div class="summary-pills" id="summaryPills">
+        <span>두 JSON 백업 파일을 불러오면 변경사항이 자동 계산됩니다.</span>
+      </div>
+    </div>
+
+    <!-- [탭 1] 데이터 변경 내역 (필드 / 항목 비교) -->
+    <div class="panel active" id="panelData">
+      <div class="sub-toolbar">
+        <div class="ctrl-group">
+          <span class="ctrl-label">기준 키</span>
+          <select id="keyField" disabled style="min-width:140px;">
+            <option value="">자동 감지</option>
+          </select>
+
+          <div class="seg-group" id="dataModeGroup">
+            <button class="seg-btn active" data-datamode="field">필드 단위</button>
+            <button class="seg-btn" data-datamode="record">항목 단위</button>
+          </div>
+
+          <label class="chk" title="중첩 객체·배열을 점(.) 경로로 펼쳐 세부 필드까지 비교합니다.">
+            <input type="checkbox" id="chkFlatten" checked>
+            <span>중첩 평탄화</span>
+          </label>
+          <label class="chk" title="문자열 앞뒤 공백 차이는 무시합니다.">
+            <input type="checkbox" id="chkTrim" checked>
+            <span>공백 무시</span>
+          </label>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="chips" id="typeChips">
+            <button class="chip active" data-type="ALL">전체 <span id="cntAll">0</span></button>
+            <button class="chip" data-type="변경">수정 <span id="cntMod">0</span></button>
+            <button class="chip" data-type="추가">추가 <span id="cntAdd">0</span></button>
+            <button class="chip" data-type="삭제">삭제 <span id="cntDel">0</span></button>
+          </div>
+          <input type="text" id="searchInput" placeholder="키, 필드, 값 검색..." style="width:190px;">
+        </div>
+      </div>
+
+      <div class="scroll-area" id="dataResultWrap">
+        <div class="empty">
+          <div class="empty-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+          </div>
+          <strong>비교할 JSON 데이터가 없습니다</strong>
+          <p>기존 JSON과 수정 JSON 백업 파일을 위 영역에 올리면 변경·추가·삭제 내역이 바로 표시됩니다.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- [탭 2] JSON FileDiff (통합 / 좌우 비교) -->
+    <div class="panel" id="panelFilediff">
+      <div class="sub-toolbar">
+        <div class="ctrl-group">
+          <div class="seg-group" id="diffModeGroup">
+            <button class="seg-btn active" data-diffmode="unified">통합 Diff</button>
+            <button class="seg-btn" data-diffmode="split">좌우 비교 (Split)</button>
+          </div>
+
+          <label class="chk" title="바뀐 줄 주변 3줄 문맥만 표시하고 나머지는 접습니다.">
+            <input type="checkbox" id="chkOnlyChanges" checked>
+            <span>변경 구간만 보기</span>
+          </label>
+          <label class="chk" title="객체 키를 알파벳 순으로 정렬해 불필요한 순서 차이를 줄입니다.">
+            <input type="checkbox" id="chkSortKeys" checked>
+            <span>JSON 키 정렬</span>
+          </label>
+          <label class="chk" title="배열 내 객체가 id/key 등을 가지면 키 기준으로 정렬합니다.">
+            <input type="checkbox" id="chkSortArrayByKey" checked>
+            <span>배열 키 정렬</span>
+          </label>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="diff-search-box">
+            <input type="text" id="diffSearchInput" placeholder="Diff 내용 검색..." style="width:190px;">
+            <span class="diff-search-count" id="diffSearchCount"></span>
+            <button class="diff-nav-btn" id="btnDiffPrev" title="이전 일치 항목 (Shift+Enter)" disabled>▲</button>
+            <button class="diff-nav-btn" id="btnDiffNext" title="다음 일치 항목 (Enter)" disabled>▼</button>
+          </div>
+          <span style="font-size:12px; color:var(--del-text); font-weight:600;">- 삭제/이전</span>
+          <span style="font-size:12px; color:var(--muted);">·</span>
+          <span style="font-size:12px; color:var(--add-text); font-weight:600;">+ 추가/수정</span>
+        </div>
+      </div>
+
+      <div class="diff-meta-bar">
+        <span id="diffPairLabel">--- a/previous.json    +++ b/current.json</span>
+        <span id="diffHeaderMeta">대기 중</span>
+      </div>
+
+      <div class="scroll-area" id="diffScroll">
+        <div class="empty">
+          <div class="empty-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          </div>
+          <strong>표시할 FileDiff가 없습니다</strong>
+          <p>두 JSON 백업 파일을 선택하면 라인별 변경과 인라인 글자 차이를 강조해 보여줍니다.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* =========================================================
+   전역 상태
+   ========================================================= */
+const State = {
+  rawPrev: null,
+  rawCurr: null,
+  prevName: "",
+  currName: "",
+  activeTab: "data",
+
+  // 1) 데이터 비교 상태
+  prevRows: [],
+  currRows: [],
+  fields: [],
+  fieldDiffs: [],
+  recordDiffs: [],
+  dataMode: "field",
+  activeType: "ALL",
+
+  // 2) FileDiff 상태
+  diffMode: "unified",
+  diffOps: [],
+  diffAddCnt: 0,
+  diffDelCnt: 0,
+  diffModBlocks: 0,
+  diffExcelRows: [],
+  diffMatchCount: 0,
+  diffMatchIndex: -1
+};
+
+const $ = id => document.getElementById(id);
+
+const Util = {
+  esc(v) {
+    const AMP = String.fromCharCode(38);
+    return String(v ?? "")
+      .replace(/&/g, AMP + "amp;")
+      .replace(/</g, AMP + "lt;")
+      .replace(/>/g, AMP + "gt;")
+      .replace(/"/g, AMP + "quot;");
+  },
+  toStr(v) {
+    if (v === null || v === undefined) return "";
+    if (typeof v === "object") return JSON.stringify(v);
+    return String(v);
+  },
+  normVal(v) {
+    const s = this.toStr(v);
+    return $("chkTrim").checked ? s.trim() : s;
+  },
+  stamp() {
+    const d = new Date();
+    const p = n => String(n).padStart(2, "0");
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
+  }
+};
+
+/* =========================================================
+   테마 토글 (눈 편안한 Light / Dark)
+   ========================================================= */
+const Theme = {
+  init() {
+    const saved = localStorage.getItem("json_diff_theme");
+    if (saved === "dark" || (!saved && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+      this.apply("dark");
+    } else {
+      this.apply("light");
+    }
+  },
+  apply(mode) {
+    document.documentElement.setAttribute("data-theme", mode);
+    localStorage.setItem("json_diff_theme", mode);
+    $("iconSun").style.display = mode === "dark" ? "block" : "none";
+    $("iconMoon").style.display = mode === "light" ? "block" : "none";
+  },
+  toggle() {
+    const cur = document.documentElement.getAttribute("data-theme");
+    this.apply(cur === "dark" ? "light" : "dark");
+  }
+};
+
+/* =========================================================
+   모듈 1: 구조화 데이터 비교 엔진
+   ========================================================= */
+const DataComparator = {
+  extractArray(parsed) {
+    if (Array.isArray(parsed)) {
+      if (parsed.length === 0) return [];
+      if (parsed.every(x => x && typeof x === "object" && !Array.isArray(x))) return parsed;
+      return parsed.map((val, idx) => ({ _idx: idx + 1, value: val }));
+    }
+    if (parsed && typeof parsed === "object") {
+      const wrappers = ["data", "items", "records", "rows", "entries", "list", "results", "backup"];
+      for (const k of wrappers) {
+        if (Array.isArray(parsed[k]) && parsed[k].length > 0 && typeof parsed[k][0] === "object") {
+          return parsed[k];
+        }
+      }
+      const entries = Object.entries(parsed);
+      if (entries.length > 0 && entries.every(([, v]) => v && typeof v === "object" && !Array.isArray(v))) {
+        return entries.map(([k, obj]) => ({ _key: k, ...obj }));
+      }
+      return [parsed];
+    }
+    throw new Error("지원하지 않는 JSON 구조입니다.");
+  },
+
+  flatten(obj, prefix = "", out = {}) {
+    if (obj === null || obj === undefined) {
+      if (prefix) out[prefix] = "";
+      return out;
+    }
+    if (Array.isArray(obj)) {
+      if (obj.length === 0) {
+        out[prefix || "value"] = "[]";
+        return out;
+      }
+      if (obj.every(v => v === null || typeof v !== "object")) {
+        out[prefix || "value"] = obj.map(v => v ?? "").join(", ");
+        return out;
+      }
+      obj.forEach((item, i) => {
+        this.flatten(item, prefix ? `${prefix}[${i}]` : `[${i}]`, out);
+      });
+      return out;
+    }
+    if (typeof obj === "object") {
+      const keys = Object.keys(obj);
+      if (keys.length === 0 && prefix) {
+        out[prefix] = "{}";
+        return out;
+      }
+      keys.forEach(k => {
+        this.flatten(obj[k], prefix ? `${prefix}.${k}` : k, out);
+      });
+      return out;
+    }
+    out[prefix || "value"] = String(obj);
+    return out;
+  },
+
+  buildRows(raw) {
+    const arr = this.extractArray(raw);
+    const shouldFlatten = $("chkFlatten").checked;
+    return arr.map((item, idx) => {
+      const src = shouldFlatten ? this.flatten(item) : item;
+      const row = { _seq: String(idx + 1) };
+      Object.keys(src).forEach(k => {
+        row[k] = Util.toStr(src[k]);
+      });
+      return row;
+    });
+  },
+
+  refreshRows() {
+    if (State.rawPrev !== null) State.prevRows = this.buildRows(State.rawPrev);
+    if (State.rawCurr !== null) State.currRows = this.buildRows(State.rawCurr);
+
+    const fieldSet = new Set();
+    [...State.prevRows, ...State.currRows].forEach(r => {
+      Object.keys(r).forEach(k => { if (k !== "_seq") fieldSet.add(k); });
+    });
+    fieldSet.add("_seq");
+    State.fields = Array.from(fieldSet);
+
+    const sel = $("keyField");
+    const prevKey = sel.value;
+    if (State.fields.length > 0) {
+      sel.disabled = false;
+      sel.innerHTML = State.fields.map(f => `<option value="${Util.esc(f)}">${Util.esc(f)}</option>`).join("");
+      const candidates = ["id", "ID", "uuid", "key", "code", "name", "_key", "_seq"];
+      if (prevKey && State.fields.includes(prevKey)) {
+        sel.value = prevKey;
+      } else {
+        const found = candidates.find(c => State.fields.includes(c));
+        if (found) sel.value = found;
+      }
+    } else {
+      sel.disabled = true;
+      sel.innerHTML = `<option value="">자동 감지</option>`;
+    }
+
+    if (State.rawPrev !== null && State.rawCurr !== null) {
+      this.run();
+    }
+  },
+
+  getKey(row) {
+    const k = $("keyField").value;
+    return row && row[k] !== undefined ? String(row[k]).trim() : "";
+  },
+
+  run() {
+    if (!State.prevRows.length && !State.currRows.length) return;
+    const keyCol = $("keyField").value;
+    const compareCols = State.fields.filter(f => f !== keyCol && f !== "_seq");
+
+    const prevMap = new Map();
+    State.prevRows.forEach(r => {
+      const k = this.getKey(r);
+      if (!k) return;
+      if (!prevMap.has(k)) prevMap.set(k, []);
+      prevMap.get(k).push(r);
+    });
+
+    const fieldDiffs = [];
+    const recordDiffs = [];
+
+    State.currRows.forEach(curr => {
+      const k = this.getKey(curr);
+      if (!k) return;
+      const queue = prevMap.get(k) || [];
+      const prev = queue.length > 0 ? queue.shift() : null;
+
+      if (prev) {
+        const changedCols = [];
+        compareCols.forEach(col => {
+          const vOld = prev[col] ?? "";
+          const vNew = curr[col] ?? "";
+          if (Util.normVal(vOld) !== Util.normVal(vNew)) {
+            changedCols.push(col);
+            fieldDiffs.push({ type: "변경", key: k, field: col, before: vOld, after: vNew });
+          }
+        });
+        if (changedCols.length > 0) {
+          recordDiffs.push({
+            type: "변경",
+            key: k,
+            changedFields: changedCols.join(", "),
+            beforeSummary: changedCols.map(c => `${c}: ${prev[c] ?? ""}`).join(" | "),
+            afterSummary: changedCols.map(c => `${c}: ${curr[c] ?? ""}`).join(" | ")
+          });
+        }
+      } else {
+        const nonEmpty = compareCols.filter(c => (curr[c] ?? "") !== "");
+        recordDiffs.push({
+          type: "추가",
+          key: k,
+          changedFields: "신규 항목",
+          beforeSummary: "",
+          afterSummary: nonEmpty.map(c => `${c}: ${curr[c]}`).join(" | ")
+        });
+        nonEmpty.forEach(col => {
+          fieldDiffs.push({ type: "추가", key: k, field: col, before: "", after: curr[col] });
+        });
+      }
+    });
+
+    prevMap.forEach((remain, k) => {
+      remain.forEach(prev => {
+        const nonEmpty = compareCols.filter(c => (prev[c] ?? "") !== "");
+        recordDiffs.push({
+          type: "삭제",
+          key: k,
+          changedFields: "삭제 항목",
+          beforeSummary: nonEmpty.map(c => `${c}: ${prev[c]}`).join(" | "),
+          afterSummary: ""
+        });
+        nonEmpty.forEach(col => {
+          fieldDiffs.push({ type: "삭제", key: k, field: col, before: prev[col], after: "" });
+        });
+      });
+    });
+
+    State.fieldDiffs = fieldDiffs;
+    State.recordDiffs = recordDiffs;
+    this.updateCounts();
+    this.render();
+  },
+
+  updateCounts() {
+    const list = State.dataMode === "field" ? State.fieldDiffs : State.recordDiffs;
+    $("cntAll").textContent = list.length;
+    $("cntMod").textContent = list.filter(x => x.type === "변경").length;
+    $("cntAdd").textContent = list.filter(x => x.type === "추가").length;
+    $("cntDel").textContent = list.filter(x => x.type === "삭제").length;
+    $("tabCntData").textContent = State.fieldDiffs.length;
+    updateGlobalHeader();
+  },
+
+  badgeHtml(type) {
+    if (type === "변경") return `<span class="tag tag-mod">수정</span>`;
+    if (type === "추가") return `<span class="tag tag-add">추가</span>`;
+    return `<span class="tag tag-del">삭제</span>`;
+  },
+
+  render() {
+    if (State.rawPrev === null || State.rawCurr === null) return;
+    const base = State.dataMode === "field" ? State.fieldDiffs : State.recordDiffs;
+    const q = $("searchInput").value.trim().toLowerCase();
+    const keyCol = $("keyField").value;
+
+    const rows = base.filter(item => {
+      if (State.activeType !== "ALL" && item.type !== State.activeType) return false;
+      if (!q) return true;
+      const hay = State.dataMode === "field"
+        ? `${item.type} ${item.key} ${item.field} ${item.before} ${item.after}`.toLowerCase()
+        : `${item.type} ${item.key} ${item.changedFields} ${item.beforeSummary} ${item.afterSummary}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (rows.length === 0) {
+      $("dataResultWrap").innerHTML = `
+        <div class="empty">
+          <strong>${State.fieldDiffs.length === 0 ? "변경사항이 없습니다" : "검색/필터 결과가 없습니다"}</strong>
+          <p>${State.fieldDiffs.length === 0 ? "두 JSON 백업 파일의 데이터 내용이 동일합니다." : "다른 필터 또는 검색어를 입력해 보세요."}</p>
+        </div>`;
+      return;
+    }
+
+    if (State.dataMode === "field") {
+      let html = `<table class="data-table"><thead><tr>
+        <th style="width:52px;">#</th>
+        <th style="width:78px;">구분</th>
+        <th style="width:180px;">기준키 (${Util.esc(keyCol)})</th>
+        <th style="width:190px;">필드</th>
+        <th>기존 값 (Before)</th>
+        <th>수정 값 (After)</th>
+      </tr></thead><tbody>`;
+
+      rows.forEach((r, idx) => {
+        const oldCls = r.type === "변경" ? "val-mod-old" : "val-del";
+        const newCls = r.type === "변경" ? "val-mod-new" : "val-add";
+        html += `<tr>
+          <td class="mono" style="color:var(--muted);">${idx + 1}</td>
+          <td>${this.badgeHtml(r.type)}</td>
+          <td class="mono" style="font-weight:600;">${Util.esc(r.key)}</td>
+          <td class="mono" style="color:var(--text-soft);">${Util.esc(r.field)}</td>
+          <td>${r.before !== "" ? `<span class="val-chip ${oldCls}">${Util.esc(r.before)}</span>` : `<span style="color:var(--muted);">-</span>`}</td>
+          <td>${r.after !== "" ? `<span class="val-chip ${newCls}">${Util.esc(r.after)}</span>` : `<span style="color:var(--muted);">-</span>`}</td>
+        </tr>`;
+      });
+      html += `</tbody></table>`;
+      $("dataResultWrap").innerHTML = html;
+    } else {
+      let html = `<table class="data-table"><thead><tr>
+        <th style="width:52px;">#</th>
+        <th style="width:78px;">구분</th>
+        <th style="width:180px;">기준키 (${Util.esc(keyCol)})</th>
+        <th style="width:200px;">변경 필드</th>
+        <th>기존 내용</th>
+        <th>수정 내용</th>
+      </tr></thead><tbody>`;
+
+      rows.forEach((r, idx) => {
+        html += `<tr>
+          <td class="mono" style="color:var(--muted);">${idx + 1}</td>
+          <td>${this.badgeHtml(r.type)}</td>
+          <td class="mono" style="font-weight:600;">${Util.esc(r.key)}</td>
+          <td class="mono" style="color:var(--text-soft);">${Util.esc(r.changedFields)}</td>
+          <td>${r.beforeSummary ? `<span class="val-chip val-del">${Util.esc(r.beforeSummary)}</span>` : `<span style="color:var(--muted);">-</span>`}</td>
+          <td>${r.afterSummary ? `<span class="val-chip val-add">${Util.esc(r.afterSummary)}</span>` : `<span style="color:var(--muted);">-</span>`}</td>
+        </tr>`;
+      });
+      html += `</tbody></table>`;
+      $("dataResultWrap").innerHTML = html;
+    }
+  }
+};
+
+/* =========================================================
+   모듈 2: JSON FileDiff 엔진 (Unified / Split + 인라인 강조 + 검색)
+   ========================================================= */
+const FileDiffEngine = {
+  detectArrayKey(arr) {
+    if (!Array.isArray(arr) || arr.length === 0) return null;
+    const objs = arr.filter(x => x && typeof x === "object" && !Array.isArray(x));
+    if (objs.length !== arr.length) return null;
+    const candidates = ["id", "ID", "uuid", "key", "code", "name", "slug"];
+    for (const k of candidates) {
+      const vals = objs.map(o => o[k]).filter(v => v !== undefined && v !== null && String(v) !== "");
+      if (vals.length === objs.length && new Set(vals.map(String)).size === objs.length) return k;
+    }
+    return null;
+  },
+
+  normalize(value, sortKeys, sortArray) {
+    if (Array.isArray(value)) {
+      const mapped = value.map(v => this.normalize(v, sortKeys, sortArray));
+      if (sortArray) {
+        const keyField = this.detectArrayKey(mapped);
+        if (keyField) {
+          return [...mapped].sort((a, b) => String(a[keyField]).localeCompare(String(b[keyField])));
+        }
+      }
+      return mapped;
+    }
+    if (value && typeof value === "object") {
+      const keys = Object.keys(value);
+      const ordered = sortKeys ? [...keys].sort((a, b) => a.localeCompare(b)) : keys;
+      const out = {};
+      for (const k of ordered) out[k] = this.normalize(value[k], sortKeys, sortArray);
+      return out;
+    }
+    return value;
+  },
+
+  formatJson(raw) {
+    if (raw === null) return "";
+    const norm = this.normalize(raw, $("chkSortKeys").checked, $("chkSortArrayByKey").checked);
+    return JSON.stringify(norm, null, 2);
+  },
+
+  computeLineDiff(aLines, bLines) {
+    const n = aLines.length;
+    const m = bLines.length;
+    if (n * m > 4000000) return this.fallbackDiff(aLines, bLines);
+
+    const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        dp[i][j] = aLines[i] === bLines[j]
+          ? dp[i + 1][j + 1] + 1
+          : (dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1]);
+      }
+    }
+
+    const ops = [];
+    let i = 0, j = 0, oldNo = 1, newNo = 1;
+    while (i < n && j < m) {
+      if (aLines[i] === bLines[j]) {
+        ops.push({ type: "ctx", oldNo: oldNo++, newNo: newNo++, text: aLines[i] });
+        i++; j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        ops.push({ type: "del", oldNo: oldNo++, newNo: null, text: aLines[i] });
+        i++;
+      } else {
+        ops.push({ type: "add", oldNo: null, newNo: newNo++, text: bLines[j] });
+        j++;
+      }
+    }
+    while (i < n) ops.push({ type: "del", oldNo: oldNo++, newNo: null, text: aLines[i++] });
+    while (j < m) ops.push({ type: "add", oldNo: null, newNo: newNo++, text: bLines[j++] });
+    return ops;
+  },
+
+  fallbackDiff(aLines, bLines) {
+    const ops = [];
+    const maxLen = Math.max(aLines.length, bLines.length);
+    let o = 1, nw = 1;
+    for (let k = 0; k < maxLen; k++) {
+      const hasA = k < aLines.length;
+      const hasB = k < bLines.length;
+      if (hasA && hasB && aLines[k] === bLines[k]) {
+        ops.push({ type: "ctx", oldNo: o++, newNo: nw++, text: aLines[k] });
+      } else {
+        if (hasA) ops.push({ type: "del", oldNo: o++, newNo: null, text: aLines[k] });
+        if (hasB) ops.push({ type: "add", oldNo: null, newNo: nw++, text: bLines[k] });
+      }
+    }
+    return ops;
+  },
+
+  inlineDiffParts(oldStr, newStr) {
+    let p = 0;
+    const minLen = Math.min(oldStr.length, newStr.length);
+    while (p < minLen && oldStr[p] === newStr[p]) p++;
+    let s = 0;
+    const maxS = minLen - p;
+    while (s < maxS && oldStr[oldStr.length - 1 - s] === newStr[newStr.length - 1 - s]) s++;
+    return {
+      oldParts: [oldStr.slice(0, p), oldStr.slice(p, oldStr.length - s), oldStr.slice(oldStr.length - s)],
+      newParts: [newStr.slice(0, p), newStr.slice(p, newStr.length - s), newStr.slice(newStr.length - s)]
+    };
+  },
+
+  run() {
+    if (State.rawPrev === null || State.rawCurr === null) return;
+    const NL = String.fromCharCode(10);
+    const aLines = this.formatJson(State.rawPrev).split(NL);
+    const bLines = this.formatJson(State.rawCurr).split(NL);
+    const ops = this.computeLineDiff(aLines, bLines);
+
+    let idx = 0, addCnt = 0, delCnt = 0, modBlocks = 0;
+    const excelRows = [];
+
+    while (idx < ops.length) {
+      if (ops[idx].type === "ctx") { idx++; continue; }
+      const dels = [], adds = [];
+      while (idx < ops.length && ops[idx].type === "del") dels.push(ops[idx++]);
+      while (idx < ops.length && ops[idx].type === "add") adds.push(ops[idx++]);
+
+      delCnt += dels.length;
+      addCnt += adds.length;
+      if (dels.length > 0 && adds.length > 0) modBlocks++;
+
+      const pairs = Math.min(dels.length, adds.length);
+      for (let p = 0; p < pairs; p++) {
+        const sp = this.inlineDiffParts(dels[p].text, adds[p].text);
+        dels[p].inline = { type: "del", parts: sp.oldParts };
+        adds[p].inline = { type: "add", parts: sp.newParts };
+        excelRows.push({
+          "구분": "수정",
+          "기존 라인": dels[p].oldNo,
+          "수정 라인": adds[p].newNo,
+          "기존 내용": dels[p].text,
+          "수정 내용": adds[p].text
+        });
+      }
+      for (let p = pairs; p < dels.length; p++) {
+        excelRows.push({ "구분": "삭제", "기존 라인": dels[p].oldNo, "수정 라인": "", "기존 내용": dels[p].text, "수정 내용": "" });
+      }
+      for (let p = pairs; p < adds.length; p++) {
+        excelRows.push({ "구분": "추가", "기존 라인": "", "수정 라인": adds[p].newNo, "기존 내용": "", "수정 내용": adds[p].text });
+      }
+    }
+
+    State.diffOps = ops;
+    State.diffAddCnt = addCnt;
+    State.diffDelCnt = delCnt;
+    State.diffModBlocks = modBlocks;
+    State.diffExcelRows = excelRows;
+
+    $("tabCntDiff").textContent = excelRows.length;
+    $("diffPairLabel").innerHTML = `--- a/<b>${Util.esc(State.prevName)}</b>    +++ b/<b>${Util.esc(State.currName)}</b>`;
+    $("diffHeaderMeta").textContent = `기존 ${aLines.length}줄 · 수정 ${bLines.length}줄 · +${addCnt} / -${delCnt}`;
+    updateGlobalHeader();
+    this.render();
+  },
+
+  visibleRows(radius = 3) {
+    const ops = State.diffOps;
+    if (!$("chkOnlyChanges").checked) return ops.map(o => ({ kind: "op", op: o }));
+
+    const keep = new Set();
+    ops.forEach((o, i) => {
+      if (o.type !== "ctx") {
+        for (let k = Math.max(0, i - radius); k <= Math.min(ops.length - 1, i + radius); k++) keep.add(k);
+      }
+    });
+    if (keep.size === 0) return [];
+
+    const out = [];
+    let prev = -1;
+    for (let i = 0; i < ops.length; i++) {
+      if (!keep.has(i)) continue;
+      if (prev !== -1 && i > prev + 1) {
+        out.push({ kind: "hunk", text: `@@ ... 동일 구간 생략 (${i - prev - 1}줄) @@` });
+      }
+      out.push({ kind: "op", op: ops[i] });
+      prev = i;
+    }
+    return out;
+  },
+
+  codeHtml(op, searchQuery, matchCounter) {
+    const text = op.text ?? "";
+    const inStart = op.inline ? op.inline.parts[0].length : -1;
+    const inEnd = op.inline ? inStart + op.inline.parts[1].length : -1;
+    const inCls = op.inline ? (op.inline.type === "del" ? "inline-del" : "inline-add") : "";
+
+    if (!searchQuery) {
+      if (op.inline) {
+        const [pre, mid, suf] = op.inline.parts;
+        return `${Util.esc(pre)}<span class="${inCls}">${Util.esc(mid)}</span>${Util.esc(suf)}`;
+      }
+      return Util.esc(text);
+    }
+
+    const lower = text.toLowerCase();
+    const qLen = searchQuery.length;
+    const matches = [];
+    let pos = 0;
+    while (pos <= lower.length - qLen) {
+      const found = lower.indexOf(searchQuery, pos);
+      if (found === -1) break;
+      matches.push({ start: found, end: found + qLen, id: matchCounter.count++ });
+      pos = found + qLen;
+    }
+
+    if (matches.length === 0) {
+      if (op.inline) {
+        const [pre, mid, suf] = op.inline.parts;
+        return `${Util.esc(pre)}<span class="${inCls}">${Util.esc(mid)}</span>${Util.esc(suf)}`;
+      }
+      return Util.esc(text);
+    }
+
+    const pts = new Set([0, text.length]);
+    if (op.inline && inEnd > inStart) {
+      pts.add(inStart);
+      pts.add(inEnd);
+    }
+    matches.forEach(m => { pts.add(m.start); pts.add(m.end); });
+    const sorted = Array.from(pts).sort((a, b) => a - b);
+
+    let out = "";
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const a = sorted[i], b = sorted[i + 1];
+      if (a === b) continue;
+      let chunk = Util.esc(text.slice(a, b));
+      const matched = matches.find(m => a >= m.start && b <= m.end);
+      if (matched) chunk = `<mark class="diff-match" data-mid="${matched.id}">${chunk}</mark>`;
+      if (op.inline && a >= inStart && b <= inEnd) chunk = `<span class="${inCls}">${chunk}</span>`;
+      out += chunk;
+    }
+    return out;
+  },
+
+  updateSearchUI() {
+    const q = $("diffSearchInput").value.trim();
+    const total = State.diffMatchCount;
+    const idx = State.diffMatchIndex;
+
+    if (!q) {
+      $("diffSearchCount").textContent = "";
+    } else if (total === 0) {
+      $("diffSearchCount").textContent = "0 / 0";
+    } else {
+      $("diffSearchCount").textContent = `${idx + 1} / ${total}`;
+    }
+
+    const disabled = total === 0;
+    $("btnDiffPrev").disabled = disabled;
+    $("btnDiffNext").disabled = disabled;
+  },
+
+  focusMatch(index, shouldScroll = true) {
+    const total = State.diffMatchCount;
+    if (total === 0) {
+      State.diffMatchIndex = -1;
+      this.updateSearchUI();
+      return;
+    }
+    const nextIdx = ((index % total) + total) % total;
+    State.diffMatchIndex = nextIdx;
+
+    const container = $("diffScroll");
+    container.querySelectorAll("mark.diff-match.active").forEach(el => el.classList.remove("active"));
+    const targets = container.querySelectorAll(`mark.diff-match[data-mid="${nextIdx}"]`);
+    targets.forEach(el => el.classList.add("active"));
+
+    if (shouldScroll && targets.length > 0) {
+      const cRect = container.getBoundingClientRect();
+      const elRect = targets[0].getBoundingClientRect();
+      const top = elRect.top - cRect.top + container.scrollTop - container.clientHeight / 2 + elRect.height / 2;
+      container.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    }
+    this.updateSearchUI();
+  },
+
+  render(scrollToFirstMatch = false) {
+    if (State.rawPrev === null || State.rawCurr === null) {
+      State.diffMatchCount = 0;
+      State.diffMatchIndex = -1;
+      this.updateSearchUI();
+      return;
+    }
+
+    const rows = this.visibleRows(3);
+    const searchQuery = $("diffSearchInput").value.trim().toLowerCase();
+    const matchCounter = { count: 0 };
+
+    if (rows.length === 0) {
+      $("diffScroll").innerHTML = `
+        <div class="empty">
+          <strong>변경된 라인이 없습니다</strong>
+          <p>두 JSON 파일의 구조와 값이 완전히 일치합니다.</p>
+        </div>`;
+      State.diffMatchCount = 0;
+      State.diffMatchIndex = -1;
+      this.updateSearchUI();
+      return;
+    }
+
+    if (State.diffMode === "unified") {
+      let html = `<table class="diff-table"><tbody>`;
+      rows.forEach(item => {
+        if (item.kind === "hunk") {
+          html += `<tr class="line-hunk"><td class="ln">...</td><td class="sign"></td><td class="code">${Util.esc(item.text)}</td></tr>`;
+          return;
+        }
+        const o = item.op;
+        if (o.type === "ctx") {
+          html += `<tr class="line-ctx"><td class="ln">${o.oldNo}</td><td class="sign"></td><td class="code">${this.codeHtml(o, searchQuery, matchCounter)}</td></tr>`;
+        } else if (o.type === "del") {
+          html += `<tr class="line-del"><td class="ln">${o.oldNo}</td><td class="sign">-</td><td class="code">${this.codeHtml(o, searchQuery, matchCounter)}</td></tr>`;
+        } else {
+          html += `<tr class="line-add"><td class="ln">${o.newNo}</td><td class="sign">+</td><td class="code">${this.codeHtml(o, searchQuery, matchCounter)}</td></tr>`;
+        }
+      });
+      html += `</tbody></table>`;
+      $("diffScroll").innerHTML = html;
+    } else {
+      const pairs = [];
+      let i = 0;
+      while (i < rows.length) {
+        if (rows[i].kind === "hunk") {
+          pairs.push({ kind: "hunk", text: rows[i++].text });
+          continue;
+        }
+        const op = rows[i].op;
+        if (op.type === "ctx") {
+          pairs.push({ kind: "pair", left: op, right: op });
+          i++;
+        } else {
+          const dels = [], adds = [];
+          while (i < rows.length && rows[i].kind === "op" && rows[i].op.type === "del") dels.push(rows[i++].op);
+          while (i < rows.length && rows[i].kind === "op" && rows[i].op.type === "add") adds.push(rows[i++].op);
+          const maxLen = Math.max(dels.length, adds.length);
+          for (let k = 0; k < maxLen; k++) pairs.push({ kind: "pair", left: dels[k] || null, right: adds[k] || null });
+        }
+      }
+
+      let html = `<table class="split-table"><tbody>`;
+      pairs.forEach(p => {
+        if (p.kind === "hunk") {
+          html += `<tr class="line-hunk"><td class="ln">...</td><td class="code left-end">${Util.esc(p.text)}</td><td class="ln">...</td><td class="code">${Util.esc(p.text)}</td></tr>`;
+          return;
+        }
+        const L = p.left, R = p.right;
+        const lCls = !L ? "cell-empty" : L.type === "ctx" ? "cell-ctx" : "cell-del";
+        const rCls = !R ? "cell-empty" : R.type === "ctx" ? "cell-ctx" : "cell-add";
+        html += `<tr>
+          <td class="ln ${lCls}">${L ? L.oldNo : ""}</td>
+          <td class="code left-end ${lCls}">${L ? this.codeHtml(L, searchQuery, matchCounter) : ""}</td>
+          <td class="ln ${rCls}">${R ? R.newNo : ""}</td>
+          <td class="code ${rCls}">${R ? this.codeHtml(R, searchQuery, matchCounter) : ""}</td>
+        </tr>`;
+      });
+      html += `</tbody></table>`;
+      $("diffScroll").innerHTML = html;
+    }
+
+    State.diffMatchCount = matchCounter.count;
+    if (State.diffMatchCount > 0) {
+      this.focusMatch(0, scrollToFirstMatch);
+    } else {
+      State.diffMatchIndex = -1;
+      this.updateSearchUI();
+    }
+  }
+};
+
+/* =========================================================
+   공통 요약 헤더 & 통합 엑셀 내보내기
+   ========================================================= */
+function updateGlobalHeader() {
+  if (State.rawPrev === null || State.rawCurr === null) {
+    $("btnExport").disabled = true;
+    return;
+  }
+  const hasAnyDiff = State.fieldDiffs.length > 0 || State.diffExcelRows.length > 0;
+  $("btnExport").disabled = !hasAnyDiff;
+
+  const mod = State.recordDiffs.filter(x => x.type === "변경").length;
+  const add = State.recordDiffs.filter(x => x.type === "추가").length;
+  const del = State.recordDiffs.filter(x => x.type === "삭제").length;
+
+  $("summaryPills").innerHTML = `
+    <span class="stat-pill mod">수정 ${mod}</span>
+    <span class="stat-pill add">추가 ${add}</span>
+    <span class="stat-pill del">삭제 ${del}</span>
+    <span>· 라인 +${State.diffAddCnt} / -${State.diffDelCnt}</span>
+  `;
+}
+
+const ExcelExporter = {
+  saveAll() {
+    if (!State.fieldDiffs.length && !State.diffExcelRows.length) return;
+    const keyCol = $("keyField").value || "-";
+
+    const summaryData = [
+      { "항목": "기존 JSON 파일", "내용": State.prevName },
+      { "항목": "수정 JSON 파일", "내용": State.currName },
+      { "항목": "데이터 기준 키", "내용": keyCol },
+      { "항목": "기존 항목 수", "내용": State.prevRows.length },
+      { "항목": "수정 항목 수", "내용": State.currRows.length },
+      { "항목": "변경된 항목 수", "내용": State.recordDiffs.length },
+      { "항목": "필드별 세부 변경 건수", "내용": State.fieldDiffs.length },
+      { "항목": "FileDiff 추가 라인", "내용": State.diffAddCnt },
+      { "항목": "FileDiff 삭제 라인", "내용": State.diffDelCnt }
+    ];
+
+    const fieldSheet = State.fieldDiffs.map((d, i) => ({
+      "번호": i + 1,
+      "구분": d.type,
+      [`기준키 (${keyCol})`]: d.key,
+      "필드": d.field,
+      "기존 값": d.before,
+      "수정 값": d.after
+    }));
+
+    const recordSheet = State.recordDiffs.map((d, i) => ({
+      "번호": i + 1,
+      "구분": d.type,
+      [`기준키 (${keyCol})`]: d.key,
+      "변경 필드": d.changedFields,
+      "기존 내용": d.beforeSummary,
+      "수정 내용": d.afterSummary
+    }));
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryData), "요약");
+    if (fieldSheet.length > 0) {
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(fieldSheet), "필드별_변경내역");
+    }
+    if (recordSheet.length > 0) {
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(recordSheet), "항목별_변경내역");
+    }
+    if (State.diffExcelRows.length > 0) {
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(State.diffExcelRows), "FileDiff_라인내역");
+    }
+
+    XLSX.writeFile(wb, `json_통합비교_${Util.stamp()}.xlsx`);
+  }
+};
+
+/* =========================================================
+   파일 드롭존 & 이벤트 바인딩
+   ========================================================= */
+function bindDropzone(dzId, inputId, titleId, subId, badgeId, isPrev) {
+  const dz = $(dzId);
+  const inp = $(inputId);
+
+  const loadFile = file => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        const rows = DataComparator.buildRows(parsed);
+        if (isPrev) {
+          State.rawPrev = parsed;
+          State.prevName = file.name;
+        } else {
+          State.rawCurr = parsed;
+          State.currName = file.name;
+        }
+        $(titleId).textContent = file.name;
+        $(subId).textContent = `${(file.size / 1024).toFixed(1)} KB · 정상 로드됨`;
+        $(badgeId).textContent = `${rows.length}건`;
+        dz.classList.add("loaded");
+
+        DataComparator.refreshRows();
+        if (State.rawPrev !== null && State.rawCurr !== null) {
+          FileDiffEngine.run();
+        }
+      } catch (err) {
+        alert("올바른 JSON 파일이 아닙니다: " + err.message);
+      }
+    };
+    reader.readAsText(file, "utf-8");
+  };
+
+  dz.addEventListener("click", () => inp.click());
+  inp.addEventListener("change", e => loadFile(e.target.files[0]));
+  dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("dragover"); });
+  dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+  dz.addEventListener("drop", e => {
+    e.preventDefault();
+    dz.classList.remove("dragover");
+    if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+  });
+}
+
+bindDropzone("dzPrev", "filePrev", "prevTitle", "prevSub", "prevBadge", true);
+bindDropzone("dzCurr", "fileCurr", "currTitle", "currSub", "currBadge", false);
+
+// 메인 탭 전환
+$("mainTabs").addEventListener("click", e => {
+  const btn = e.target.closest(".tab-btn");
+  if (!btn) return;
+  State.activeTab = btn.dataset.tab;
+  document.querySelectorAll("#mainTabs .tab-btn").forEach(b => b.classList.toggle("active", b === btn));
+  $("panelData").classList.toggle("active", State.activeTab === "data");
+  $("panelFilediff").classList.toggle("active", State.activeTab === "filediff");
+});
+
+// 데이터 비교 컨트롤
+$("keyField").addEventListener("change", () => DataComparator.run());
+$("chkFlatten").addEventListener("change", () => DataComparator.refreshRows());
+$("chkTrim").addEventListener("change", () => DataComparator.run());
+$("searchInput").addEventListener("input", () => DataComparator.render());
+
+$("dataModeGroup").addEventListener("click", e => {
+  const btn = e.target.closest(".seg-btn");
+  if (!btn) return;
+  document.querySelectorAll("#dataModeGroup .seg-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  State.dataMode = btn.dataset.datamode;
+  DataComparator.updateCounts();
+  DataComparator.render();
+});
+
+$("typeChips").addEventListener("click", e => {
+  const btn = e.target.closest(".chip");
+  if (!btn) return;
+  document.querySelectorAll("#typeChips .chip").forEach(c => c.classList.remove("active"));
+  btn.classList.add("active");
+  State.activeType = btn.dataset.type;
+  DataComparator.render();
+});
+
+// FileDiff 컨트롤
+$("diffModeGroup").addEventListener("click", e => {
+  const btn = e.target.closest(".seg-btn");
+  if (!btn) return;
+  document.querySelectorAll("#diffModeGroup .seg-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  State.diffMode = btn.dataset.diffmode;
+  FileDiffEngine.render();
+});
+
+$("chkOnlyChanges").addEventListener("change", () => FileDiffEngine.render());
+$("chkSortKeys").addEventListener("change", () => FileDiffEngine.run());
+$("chkSortArrayByKey").addEventListener("change", () => FileDiffEngine.run());
+
+$("diffSearchInput").addEventListener("input", () => FileDiffEngine.render(true));
+$("diffSearchInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (State.diffMatchCount > 0) {
+      FileDiffEngine.focusMatch(State.diffMatchIndex + (e.shiftKey ? -1 : 1), true);
+    }
+  } else if (e.key === "Escape") {
+    $("diffSearchInput").value = "";
+    FileDiffEngine.render(false);
+  }
+});
+$("btnDiffPrev").addEventListener("click", () => FileDiffEngine.focusMatch(State.diffMatchIndex - 1, true));
+$("btnDiffNext").addEventListener("click", () => FileDiffEngine.focusMatch(State.diffMatchIndex + 1, true));
+
+// 테마 & 엑셀 & 초기화
+$("btnTheme").addEventListener("click", () => Theme.toggle());
+$("btnExport").addEventListener("click", () => ExcelExporter.saveAll());
+
+$("btnReset").addEventListener("click", () => {
+  State.rawPrev = null;
+  State.rawCurr = null;
+  State.prevName = "";
+  State.currName = "";
+  State.prevRows = [];
+  State.currRows = [];
+  State.fields = [];
+  State.fieldDiffs = [];
+  State.recordDiffs = [];
+  State.diffOps = [];
+  State.diffAddCnt = 0;
+  State.diffDelCnt = 0;
+  State.diffModBlocks = 0;
+  State.diffExcelRows = [];
+  State.diffMatchCount = 0;
+  State.diffMatchIndex = -1;
+  State.activeType = "ALL";
+
+  $("filePrev").value = "";
+  $("fileCurr").value = "";
+  $("prevTitle").textContent = "기존 JSON 파일 선택 또는 드래그";
+  $("currTitle").textContent = "수정 JSON 파일 선택 또는 드래그";
+  $("prevSub").textContent = "배열([{...}]), 래퍼({data:[...]}), 객체맵({id:{...}}) 지원";
+  $("currSub").textContent = "최신 JSON 백업 파일을 불러오면 자동 비교합니다";
+  $("prevBadge").textContent = "미선택";
+  $("currBadge").textContent = "미선택";
+  $("dzPrev").classList.remove("loaded");
+  $("dzCurr").classList.remove("loaded");
+
+  $("keyField").disabled = true;
+  $("keyField").innerHTML = `<option value="">자동 감지</option>`;
+  $("searchInput").value = "";
+  $("diffSearchInput").value = "";
+  FileDiffEngine.updateSearchUI();
+  $("btnExport").disabled = true;
+  $("tabCntData").textContent = "0";
+  $("tabCntDiff").textContent = "0";
+  $("cntAll").textContent = "0";
+  $("cntMod").textContent = "0";
+  $("cntAdd").textContent = "0";
+  $("cntDel").textContent = "0";
+  $("summaryPills").innerHTML = `<span>두 JSON 백업 파일을 불러오면 변경사항이 자동 계산됩니다.</span>`;
+  $("diffPairLabel").innerHTML = `--- a/previous.json    +++ b/current.json`;
+  $("diffHeaderMeta").textContent = "대기 중";
+
+  document.querySelectorAll("#typeChips .chip").forEach((c, i) => c.classList.toggle("active", i === 0));
+
+  $("dataResultWrap").innerHTML = `
+    <div class="empty">
+      <div class="empty-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+      </div>
+      <strong>비교할 JSON 데이터가 없습니다</strong>
+      <p>기존 JSON과 수정 JSON 백업 파일을 위 영역에 올리면 변경·추가·삭제 내역이 바로 표시됩니다.</p>
+    </div>`;
+
+  $("diffScroll").innerHTML = `
+    <div class="empty">
+      <div class="empty-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+      </div>
+      <strong>표시할 FileDiff가 없습니다</strong>
+      <p>두 JSON 백업 파일을 선택하면 라인별 변경과 인라인 글자 차이를 강조해 보여줍니다.</p>
+    </div>`;
+});
+
+Theme.init();
+</script>
+</body>
+</html>
