@@ -548,15 +548,23 @@ body.offline-mode header .btn i { display: none; }
                         <select id="vuln-page-selector" class="input-modern" style="width: 200px; cursor: pointer;"></select>
                         <button class="btn btn-secondary btn-edit-only" onclick="addNewVulnPage()" style="height: 40px;"><i class="fas fa-plus"></i> 새 페이지</button>
                         <button class="btn btn-secondary btn-edit-only" onclick="openVulnPageManagerModal()" style="height: 40px;"><i class="fas fa-layer-group"></i> 관리</button>
-						<div style="display:inline-flex; align-items:center; margin-left:15px; font-size:14px; font-weight:600; color:var(--text-sub);">
-                        	CVE : <span id="cve-count-display" style="color:var(--accent); font-size:16px; margin-left:5px; margin-right:2px; cursor:pointer; text-decoration:underline;" onclick="openCveListModal()">0</span> 개
-                    	</div>                     
+						<div style="display:inline-flex; align-items:center; margin-left:15px; font-size:14px; font-weight:600; color:var(--text-sub); gap:10px;">
+                            <span>
+                                CVE : <span id="cve-count-display" style="color:var(--accent); font-size:16px; margin-left:5px; margin-right:2px; cursor:pointer; text-decoration:underline;" onclick="openCveListModal()">0</span> 개
+                            </span>
+                            <span style="color:var(--border);">|</span>
+                            <span>
+                                미조치 : <span id="unresolved-count-display" style="color:#f97316; font-size:16px; margin-left:5px; margin-right:2px;">0</span> 건
+                            </span>
+                        </div>                    
                     </div>
 					<div style="display: flex; gap: 10px; align-items: center;">
                         <span style="font-weight: 600; font-size: 14px; margin-right: 5px;">취약점(CVE) 수동 추가:</span>
                         <button class="btn btn-secondary btn-edit-only" onclick="addManualVulnColumn()" style="height: 40px;"><i class="fas fa-plus"></i> 컬럼 추가</button>
-                        <!-- 입력 완료 숨김 토글 버튼 추가 -->
+						<!-- 입력 완료 숨김 토글 버튼 추가 -->
                         <button id="btn-toggle-completed" class="btn btn-secondary" onclick="toggleCompletedRows()" style="height: 40px;"><i class="fas fa-eye-slash"></i> 입력 완료 숨기기</button>
+                        <!-- 미조치 조회 토글 버튼 추가 -->
+                        <button id="btn-toggle-unresolved" class="btn btn-secondary" onclick="toggleUnresolvedRows()" style="height: 40px;"><i class="fas fa-exclamation-triangle"></i> 미조치 조회</button>
                         <!-- 페이지 선택 버튼 추가 -->
                         <button id="btn-vuln-page-filter" class="btn btn-secondary" onclick="openVulnPageFilterModal()" style="height: 40px;"><i class="fas fa-table"></i> 페이지 선택</button>
                     </div>
@@ -1304,7 +1312,8 @@ body.offline-mode header .btn i { display: none; }
                 <!-- CVE 리스트가 여기에 동적으로 추가됩니다 -->
             </ul>
         </div>
-        <div class="modal-footer">
+		<div class="modal-footer">
+            <button class="btn btn-accent" onclick="exportCveListExcel()"><i class="fas fa-file-excel"></i> 엑셀 다운로드</button>
             <button class="btn btn-secondary" onclick="closeCveListModal()">닫기</button>
         </div>
     </div>
@@ -2030,10 +2039,20 @@ body.offline-mode header .btn i { display: none; }
         }
     }
 
-    // CVE 갯수 업데이트 함수
+	// CVE 갯수 및 미조치 갯수 업데이트 함수
     function updateCveCountDisplay() {
         const display = document.getElementById('cve-count-display');
         if (display) display.innerText = currentVulnCreateCols;
+
+        const unresolvedDisplay = document.getElementById('unresolved-count-display');
+        if (unresolvedDisplay) {
+            const selects = document.querySelectorAll('#vuln-create-tbody .status-select');
+            let unresolvedCount = 0;
+            selects.forEach(sel => {
+                if (sel.value === '미조치') unresolvedCount++;
+            });
+            unresolvedDisplay.innerText = unresolvedCount;
+        }
     }
   
 	// CVE 리스트 모달 열기
@@ -2083,10 +2102,66 @@ body.offline-mode header .btn i { display: none; }
         document.getElementById('cve-list-modal').classList.add('active');
     }
 
-    // CVE 리스트 모달 닫기
+	// CVE 리스트 모달 닫기
     function closeCveListModal() {
         document.getElementById('cve-list-modal').classList.remove('active');
-    }  
+    }
+
+    // CVE 목록 엑셀 다운로드
+    async function exportCveListExcel() {
+        const theadMain = document.getElementById('vuln-create-thead').rows[0];
+        const cveList = [];
+
+        for (let i = 6; i < theadMain.cells.length - 1; i++) {
+            const th = theadMain.cells[i];
+            const cveDiv = th.querySelector('.cve-name');
+            const cvssSel = th.querySelector('.cvss-select');
+
+            if (cveDiv) {
+                cveList.push({
+                    no: cveList.length + 1,
+                    cve: cveDiv.innerText.trim(),
+                    cvss: cvssSel ? cvssSel.value : 'None'
+                });
+            }
+        }
+
+        if (cveList.length === 0) {
+            alert('다운로드할 CVE 목록이 없습니다.');
+            return;
+        }
+
+        const wb = new ExcelJS.Workbook();
+        const ws = wb.addWorksheet('CVE목록');
+        ws.columns = [
+            { header: '번호', width: 8 },
+            { header: '취약점(CVE)', width: 35 },
+            { header: 'CVSS 위험도', width: 15 }
+        ];
+
+        ws.getRow(1).eachCell((c) => {
+            c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF70AD47' } };
+            c.font = { color: { argb: 'FFFFFFFF' }, bold: true };
+            c.alignment = { horizontal: 'center', vertical: 'middle' };
+            c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+        });
+
+        cveList.forEach(item => {
+            const row = ws.addRow([item.no, item.cve, item.cvss]);
+            row.eachCell((c, colNum) => {
+                c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+                c.alignment = { vertical: 'middle', horizontal: colNum === 2 ? 'left' : 'center' };
+            });
+        });
+
+        const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const pageName = (currentVulnPageName || '기본페이지').replace(/[\\/:*?"<>|]/g, '_');
+        const blob = new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `CVE목록_${pageName}_${dateStr}.xlsx`;
+        a.click();
+    }
 
     // 라인별 일괄적용 (해당없음) 함수
     function applyAllNA(btn) {
@@ -2146,6 +2221,8 @@ body.offline-mode header .btn i { display: none; }
         } else {
             selectElement.classList.remove('checking');
         }
+
+        updateCveCountDisplay();
     }
 
     // 컬럼 추가 시 appendChild 대신 insertBefore를 사용하여 '관리' 컬럼 앞에 삽입
@@ -3430,6 +3507,7 @@ body.offline-mode header .btn i { display: none; }
 
 	// (추가) 상태 추적 변수 및 토글 함수
     let hideCompletedRows = false;
+    let showUnresolvedOnly = false;
 
     function toggleCompletedRows() {
         hideCompletedRows = !hideCompletedRows;
@@ -3449,7 +3527,25 @@ body.offline-mode header .btn i { display: none; }
         filterVulnCreateTable();
     }
 
-    // (수정) 기존 필터 함수에 세부내역 및 입력 완료 체크 로직 병합
+    function toggleUnresolvedRows() {
+        showUnresolvedOnly = !showUnresolvedOnly;
+        const btn = document.getElementById('btn-toggle-unresolved');
+        
+        if (showUnresolvedOnly) {
+            btn.innerHTML = '<i class="fas fa-exclamation-triangle"></i> 미조치 해제';
+            btn.classList.remove('btn-secondary');
+            btn.classList.add('btn-accent'); // 활성화 상태 강조
+        } else {
+            btn.innerHTML = '<i class="fas fa-exclamation-triangle"></i> 미조치 조회';
+            btn.classList.remove('btn-accent');
+            btn.classList.add('btn-secondary');
+        }
+        
+        // 상태 변경 후 즉시 필터 재적용
+        filterVulnCreateTable();
+    }
+
+    // (수정) 기존 필터 함수에 세부내역, 입력 완료, 미조치 조회 체크 로직 병합
     function filterVulnCreateTable() {
         const detail = document.getElementById('vuln-create-detail-filter')?.value || "ALL";
         const sys = document.getElementById('vuln-create-system-filter').value;
@@ -3479,8 +3575,19 @@ body.offline-mode header .btn i { display: none; }
                 if (allFilled) showCompleted = false;
             }
 
-            // 세 조건을 모두 만족해야 화면에 노출
-            tr.style.display = (showDetail && showSys && showCompleted) ? '' : 'none';
+            // 4. 미조치 조회 필터 검사
+            let showUnresolved = true;
+            if (showUnresolvedOnly) {
+                const selects = tr.querySelectorAll('.status-select');
+                let hasUnresolved = false;
+                selects.forEach(sel => {
+                    if (sel.value === '미조치') hasUnresolved = true;
+                });
+                if (!hasUnresolved) showUnresolved = false;
+            }
+
+            // 네 조건을 모두 만족해야 화면에 노출
+            tr.style.display = (showDetail && showSys && showCompleted && showUnresolved) ? '' : 'none';
         });
     }
   
