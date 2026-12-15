@@ -5,15 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
 <title>Presenter</title>
 
-<!-- PDF.js (화면 렌더링용) -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<!-- jsPDF (기존 라이브러리 - 호환성 유지) -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<!-- 🔥 pdf-lib (원본 PDF 유지 및 초고속 수정 병합용 라이브러리) -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css">
+<!-- 외부 CSS 리소스 (CDN 실패 시 ../nexus/ 로컬 폴백, 아이콘 최종 실패 시 icons-failed 클래스 부여) -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" onerror="this.onerror=function(){this.onerror=null; document.documentElement.classList.add('icons-failed');}; this.href='../nexus/all.min.css';">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" onerror="this.onerror=null; this.href='../nexus/pretendard.css';">
 
 <style>
     /* === Modern Premium Light Theme Variables === */
@@ -38,7 +32,7 @@
     
     body {
         margin: 0; padding: 0; background-color: var(--bg-app);
-        color: var(--text-main); font-family: 'Pretendard', sans-serif;
+        color: var(--text-main); font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
         height: 100vh; overflow: hidden; display: flex; flex-direction: column;
         user-select: none; -webkit-user-select: none;
     }
@@ -46,6 +40,19 @@
     input, textarea, [contenteditable] { 
         user-select: text !important; 
         -webkit-user-select: text !important; 
+    }
+
+    /* === 오프라인 상태 감지 배너 === */
+    #offline-banner {
+        display: none;
+        background: #4B5563;
+        color: white;
+        text-align: center;
+        padding: 8px;
+        font-size: 14px;
+        font-weight: 600;
+        z-index: 1000;
+        flex-shrink: 0;
     }
 
     /* === Header / Toolbar === */
@@ -64,6 +71,13 @@
     .btn { height: 36px; padding: 0 12px; border: none; border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 14px; display: flex; align-items: center; gap: 6px; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); font-weight: 600; font-family: inherit; }
     .btn:hover { background: rgba(0,0,0,0.05); color: var(--text-main); }
     .btn.active { background: #ffffff; color: var(--primary); box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+
+    /* 오프라인 환경 헤더 툴바: 이모지/아이콘 숨김 및 텍스트만 노출 */
+    .btn-label { display: none; }
+    .offline-mode header i { display: none !important; }
+    .offline-mode header .btn { padding: 0 8px; font-size: 12px; }
+    .offline-mode header .btn .btn-label { display: inline; }
+    .offline-mode header .search-nav-btns button .btn-label { display: inline; font-size: 9px; }
 
     .search-group { display: flex; align-items: center; background: #ffffff; border: 1px solid var(--border-color); border-radius: 10px; overflow: hidden; height: 36px; padding: 0; box-shadow: var(--shadow-sm); transition: all 0.2s; }
     .search-group:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(67, 56, 202, 0.1); }
@@ -252,7 +266,6 @@
     /* === 몰입 모드 작동 시계 === */
     #presenter-clock {
         position: fixed;
-        /* 📌 상단 겹침 방지를 위해 위치를 좌측 하단으로 이동 */
         bottom: 20px;
         left: 20px;
         color: rgba(255, 255, 255, 0.9);
@@ -260,7 +273,7 @@
         font-weight: 800;
         font-size: 18px;
         z-index: 9999;
-        display: none; /* 기본적으로 숨김 */
+        display: none;
         background: rgba(0, 0, 0, 0.5);
         padding: 8px 16px;
         border-radius: 12px;
@@ -268,7 +281,6 @@
         box-shadow: 0 4px 12px rgba(0,0,0,0.2);
     }
     
-    /* 몰입모드 및 전체화면에서 항상 시계 표시 */
     body.immersion-mode #presenter-clock,
     :fullscreen #presenter-clock,
     :-webkit-full-screen #presenter-clock {
@@ -428,7 +440,7 @@
         .master-sidebar { width: 100%; right: -100%; }
     }
 
-    /* === 가림판(암기 확인) 모드 - 사용자의 마킹/스티커/드로잉까지 전부 숨김 === */
+    /* === 가림판(암기 확인) 모드 === */
     #canvas-wrapper.blind-mode #pdf-render,
     #canvas-wrapper.blind-mode #text-layer,
     #canvas-wrapper.blind-mode #draw-layer,
@@ -439,18 +451,70 @@
     #canvas-wrapper.blind-mode {
         background-color: #ffffff !important;
     }
+
+    /* === 폰트/아이콘 최종 로드 실패 시 이모지 폴백 === */
+    .icons-failed i[class*="fa-"]::before,
+    .icons-failed i[class*="ph-"]::before {
+        font-style: normal !important;
+        font-family: 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif !important;
+        display: inline-block;
+        text-align: center;
+        line-height: 1;
+    }
+    .icons-failed .fa-bars::before { content: "☰"; }
+    .icons-failed .fa-layer-group::before { content: "📑"; }
+    .icons-failed .fa-keyboard::before { content: "⌨️"; }
+    .icons-failed .fa-search::before { content: "🔍"; }
+    .icons-failed .fa-chevron-up::before { content: "▲"; }
+    .icons-failed .fa-chevron-down::before { content: "▼"; }
+    .icons-failed .fa-chevron-left::before { content: "◀"; }
+    .icons-failed .fa-chevron-right::before { content: "▶"; }
+    .icons-failed .fa-minus::before { content: "➖"; }
+    .icons-failed .fa-plus::before { content: "➕"; }
+    .icons-failed .fa-tv::before { content: "🖥️"; }
+    .icons-failed .fa-expand::before { content: "⛶"; }
+    .icons-failed .fa-list-alt::before { content: "📋"; }
+    .icons-failed .fa-sticky-note::before { content: "📝"; }
+    .icons-failed .fa-brain::before { content: "🧠"; }
+    .icons-failed .fa-mouse-pointer::before { content: "👆"; }
+    .icons-failed .fa-pen::before { content: "✏️"; }
+    .icons-failed .fa-highlighter::before { content: "🖍️"; }
+    .icons-failed .fa-eraser::before { content: "🧹"; }
+    .icons-failed .fa-font::before { content: "🔤"; }
+    .icons-failed .fa-strikethrough::before { content: "✂️"; }
+    .icons-failed .fa-key::before { content: "🔑"; }
+    .icons-failed .fa-star::before { content: "⭐"; }
+    .icons-failed .fa-bookmark::before { content: "🔖"; }
+    .icons-failed .fa-bullseye::before { content: "🎯"; }
+    .icons-failed .fa-trash::before { content: "🗑️"; }
+    .icons-failed .fa-save::before { content: "💾"; }
+    .icons-failed .fa-file-import::before { content: "📥"; }
+    .icons-failed .fa-download::before { content: "⬇️"; }
+    .icons-failed .fa-folder-open::before { content: "📂"; }
+    .icons-failed .fa-file-pdf::before { content: "📄"; }
+    .icons-failed .fa-times::before { content: "✖️"; }
+    .icons-failed .fa-bolt::before { content: "⚡"; }
+    .icons-failed .fa-print::before { content: "🖨️"; }
+    .icons-failed .fa-eye-slash::before { content: "🙈"; }
+    .icons-failed .fa-sync-alt::before { content: "🔄"; }
+    .icons-failed .fa-th-large::before { content: "▦"; }
+    .icons-failed .fa-external-link-alt::before { content: "↗️"; }
+    .icons-failed .fa-copy::before { content: "📋"; }
+    .icons-failed .fa-level-down-alt::before { content: "↳"; }
 </style>
 </head>
 <body>
 
+<div id="offline-banner">현재 기기가 오프라인 상태입니다. 모든 데이터는 안전하게 저장되며 로컬 오프라인 모드가 적용됩니다.</div>
+
 <header>
     <div class="brand">
         <button class="btn" style="padding: 0 4px; background: transparent; box-shadow: none;" onclick="app.toggleSidebar()" title="사이드바 열기/닫기">
-            <i class="fas fa-bars" style="color: var(--text-main); font-size: 16px;"></i>
+            <i class="fas fa-bars" style="color: var(--text-main); font-size: 16px;"></i><span class="btn-label">메뉴</span>
         </button>
         <i class="fas fa-layer-group"></i> Presenter
         <button class="btn" style="padding: 0 4px; background: transparent; box-shadow: none; margin-left: 4px;" onclick="app.showShortcutModal()" title="단축키 안내">
-            <i class="fas fa-keyboard" style="color: var(--text-muted); font-size: 16px;"></i>
+            <i class="fas fa-keyboard" style="color: var(--text-muted); font-size: 16px;"></i><span class="btn-label">단축키</span>
         </button>
     </div>
     
@@ -460,8 +524,8 @@
             <input type="text" id="doc-search-input" placeholder="통합 검색..." title="모든 열린 문서에서 텍스트 찾기 (Enter)" spellcheck="false" autocomplete="off" />
             <span id="doc-search-result" style="font-size: 12px; color: var(--text-muted); display: none; margin-right: 6px; font-weight: 700;">0/0</span>
             <div class="search-nav-btns">
-                <button onclick="app.prevSearchResult()" title="이전 결과"><i class="fas fa-chevron-up"></i></button>
-                <button onclick="app.nextSearchResult()" title="다음 결과"><i class="fas fa-chevron-down"></i></button>
+                <button onclick="app.prevSearchResult()" title="이전 결과"><i class="fas fa-chevron-up"></i><span class="btn-label">이전</span></button>
+                <button onclick="app.nextSearchResult()" title="다음 결과"><i class="fas fa-chevron-down"></i><span class="btn-label">다음</span></button>
             </div>
         </div>
 
@@ -472,20 +536,20 @@
         </div>
         
         <div class="btn-group">
-            <button class="btn" onclick="app.zoomOut()" title="축소 (Ctrl -)"><i class="fas fa-minus"></i></button>
-            <button class="btn" onclick="app.zoomIn()" title="확대 (Ctrl +)"><i class="fas fa-plus"></i></button>
-            <button class="btn" onclick="app.toggleImmersionMode()" title="몰입 모드 (Ctrl+M)"><i class="fas fa-tv"></i></button>
-            <button class="btn" onclick="app.toggleFullScreen()" title="전체화면 (Ctrl+H)"><i class="fas fa-expand"></i></button>
-            <button class="btn" onclick="app.openSummaryModal()" title="요약 보기"><i class="fas fa-list-alt"></i></button>
-            <button class="btn" onclick="app.toggleMemo()" title="메모 (단축키 Alt+M)"><i class="fas fa-sticky-note"></i></button>
-            <button class="btn" id="btn-master" onclick="PMS.toggle()" title="학습 마스터 (청킹/두음)"><i class="fas fa-brain"></i></button>
+            <button class="btn" onclick="app.zoomOut()" title="축소 (Ctrl -)"><i class="fas fa-minus"></i><span class="btn-label">축소</span></button>
+            <button class="btn" onclick="app.zoomIn()" title="확대 (Ctrl +)"><i class="fas fa-plus"></i><span class="btn-label">확대</span></button>
+            <button class="btn" onclick="app.toggleImmersionMode()" title="몰입 모드 (Ctrl+M)"><i class="fas fa-tv"></i><span class="btn-label">몰입</span></button>
+            <button class="btn" onclick="app.toggleFullScreen()" title="전체화면 (Ctrl+H)"><i class="fas fa-expand"></i><span class="btn-label">전체</span></button>
+            <button class="btn" onclick="app.openSummaryModal()" title="요약 보기"><i class="fas fa-list-alt"></i><span class="btn-label">요약</span></button>
+            <button class="btn" onclick="app.toggleMemo()" title="메모 (단축키 Alt+M)"><i class="fas fa-sticky-note"></i><span class="btn-label">메모</span></button>
+            <button class="btn" id="btn-master" onclick="PMS.toggle()" title="학습 마스터 (청킹/두음)"><i class="fas fa-brain"></i><span class="btn-label">마스터</span></button>
         </div>
 
         <div class="btn-group">
-            <button class="btn active" id="tool-cursor" onclick="app.setTool('cursor')" title="선택/이동 (단축키 V 또는 ESC)"><i class="fas fa-mouse-pointer"></i></button>
+            <button class="btn active" id="tool-cursor" onclick="app.setTool('cursor')" title="선택/이동 (단축키 V 또는 ESC)"><i class="fas fa-mouse-pointer"></i><span class="btn-label">선택</span></button>
             <div class="tool-dropdown-wrapper">
                 <button class="btn" id="tool-pen" onclick="app.setTool('pen')" title="펜 (단축키 1 | 마우스 호버로 색상 변경)">
-                    <i class="fas fa-pen"></i><i class="fas fa-chevron-down" style="font-size: 8px; margin-left: 2px; opacity: 0.5;"></i>
+                    <i class="fas fa-pen"></i><i class="fas fa-chevron-down" style="font-size: 8px; margin-left: 2px; opacity: 0.5;"></i><span class="btn-label">펜</span>
                 </button>
                 <div class="color-palette">
                     <div class="color-swatch color-swatch-pen active" data-color="#ef4444" style="background: #ef4444;" onclick="app.setPenColor('#ef4444', '빨강')" title="빨강"></div>
@@ -496,7 +560,7 @@
             </div>
             <div class="tool-dropdown-wrapper">
                 <button class="btn" id="tool-hi" onclick="app.setTool('highlight')" title="형광펜 (단축키 2 | 마우스 호버로 색상 변경)">
-                    <i class="fas fa-highlighter"></i><i class="fas fa-chevron-down" style="font-size: 8px; margin-left: 2px; opacity: 0.5;"></i>
+                    <i class="fas fa-highlighter"></i><i class="fas fa-chevron-down" style="font-size: 8px; margin-left: 2px; opacity: 0.5;"></i><span class="btn-label">형광</span>
                 </button>
                 <div class="color-palette">
                     <div class="color-swatch color-swatch-hi" data-color="rgba(253, 186, 116, 0.6)" style="background: rgb(253, 186, 116);" onclick="app.setHighlightColor('rgba(253, 186, 116, 0.6)', '연한 주황색')" title="연한 주황색 (Ctrl+1)"></div>
@@ -508,33 +572,33 @@
                     <div class="color-swatch color-swatch-hi" data-color="rgba(203, 213, 225, 0.6)" style="background: rgb(203, 213, 225);" onclick="app.setHighlightColor('rgba(203, 213, 225, 0.6)', '연한 회색')" title="연한 회색 (Ctrl+7)"></div>
                 </div>
             </div>
-            <button class="btn" id="tool-eraser" onclick="app.setTool('eraser')" title="부분 지우개 (단축키 3)"><i class="fas fa-eraser"></i></button>
+            <button class="btn" id="tool-eraser" onclick="app.setTool('eraser')" title="부분 지우개 (단축키 3)"><i class="fas fa-eraser"></i><span class="btn-label">지우개</span></button>
             
-            <button class="btn" id="tool-text" onclick="app.setTool('text')" title="텍스트 이동 및 삽입 (단축키 4)"><i class="fas fa-font"></i></button>
-            <button class="btn" id="tool-strike" onclick="app.setTool('strikethrough')" title="취소선 (단축키 9)"><i class="fas fa-strikethrough"></i></button>
+            <button class="btn" id="tool-text" onclick="app.setTool('text')" title="텍스트 이동 및 삽입 (단축키 4)"><i class="fas fa-font"></i><span class="btn-label">텍스트</span></button>
+            <button class="btn" id="tool-strike" onclick="app.setTool('strikethrough')" title="취소선 (단축키 9)"><i class="fas fa-strikethrough"></i><span class="btn-label">취소선</span></button>
             
-            <button class="btn" onclick="app.toggleSideSummary('keyword')" title="강조 키워드 점검 패널 (점검용 클릭 | 툴 활성화: 단축키 0)"><i class="fas fa-key" style="color:#ef4444;"></i></button>
-            <button class="btn" onclick="app.toggleSideSummary('sticker-important')" title="'중요!' 뱃지 점검 패널 (점검용 클릭 | 툴 활성화: 단축키 5 | 이전위치 복사: 55)"><i class="fas fa-star" style="color:#e11d48;"></i></button>
-            <button class="btn" onclick="app.toggleSideSummary('sticker-memorize')" title="'암기!!' 뱃지 점검 패널 (점검용 클릭 | 툴 활성화: 단축키 6 | 이전위치 복사: 66)"><i class="fas fa-bookmark" style="color:#4338ca;"></i></button>
-            <button class="btn" id="tool-laser" onclick="app.setTool('laser')" title="레이저 포인터 (단축키 L)"><i class="fas fa-bullseye" style="color: #ef4444;"></i></button>
+            <button class="btn" onclick="app.toggleSideSummary('keyword')" title="강조 키워드 점검 패널 (점검용 클릭 | 툴 활성화: 단축키 0)"><i class="fas fa-key" style="color:#ef4444;"></i><span class="btn-label">키워드</span></button>
+            <button class="btn" onclick="app.toggleSideSummary('sticker-important')" title="'중요!' 뱃지 점검 패널 (점검용 클릭 | 툴 활성화: 단축키 5 | 이전위치 복사: 55)"><i class="fas fa-star" style="color:#e11d48;"></i><span class="btn-label">중요</span></button>
+            <button class="btn" onclick="app.toggleSideSummary('sticker-memorize')" title="'암기!!' 뱃지 점검 패널 (점검용 클릭 | 툴 활성화: 단축키 6 | 이전위치 복사: 66)"><i class="fas fa-bookmark" style="color:#4338ca;"></i><span class="btn-label">암기</span></button>
+            <button class="btn" id="tool-laser" onclick="app.setTool('laser')" title="레이저 포인터 (단축키 L)"><i class="fas fa-bullseye" style="color: #ef4444;"></i><span class="btn-label">레이저</span></button>
         </div>
 
         <div class="btn-group">
-            <button class="btn" onclick="app.clearPage()" title="현재 페이지 필기/스티커 지우기 (단축키 8 / 전체 지우기 ALT+C)"><i class="fas fa-trash" style="color:var(--danger);"></i></button>
+            <button class="btn" onclick="app.clearPage()" title="현재 페이지 필기/스티커 지우기 (단축키 8 / 전체 지우기 ALT+C)"><i class="fas fa-trash" style="color:var(--danger);"></i><span class="btn-label">지우기</span></button>
         </div>
 
         <div class="btn-group">
-            <button class="btn" onclick="app.exportBackup()" title="필기 데이터 백업 (JSON 다운로드)"><i class="fas fa-save" style="color:var(--primary);"></i></button>
+            <button class="btn" onclick="app.exportBackup()" title="필기 데이터 백업 (JSON 다운로드)"><i class="fas fa-save" style="color:var(--primary);"></i><span class="btn-label">백업</span></button>
             <div class="file-input-wrapper">
-                <button class="btn" title="필기 데이터 복원 (JSON 불러오기)"><i class="fas fa-file-import" style="color:var(--primary);"></i></button>
+                <button class="btn" title="필기 데이터 복원 (JSON 불러오기)"><i class="fas fa-file-import" style="color:var(--primary);"></i><span class="btn-label">복원</span></button>
                 <input type="file" accept=".json" onchange="app.importBackup(event)" />
             </div>
         </div>
 
         <div class="btn-group">
-            <button class="btn" onclick="app.downloadPDF()" title="현재 열린 문서 필기 포함 저장"><i class="fas fa-download"></i></button>
+            <button class="btn" onclick="app.downloadPDF()" title="현재 열린 문서 필기 포함 저장"><i class="fas fa-download"></i><span class="btn-label">저장</span></button>
             <div class="file-input-wrapper">
-                <button class="btn" title="PDF 문서 열기 (여러 개 선택 가능)"><i class="fas fa-folder-open"></i></button>
+                <button class="btn" title="PDF 문서 열기 (여러 개 선택 가능)"><i class="fas fa-folder-open"></i><span class="btn-label">열기</span></button>
                 <input type="file" id="file-upload" accept="application/pdf" multiple />
             </div>
         </div>
@@ -565,7 +629,6 @@
     </aside>
 
     <main id="main-content">
-        <!-- 현재 작동 시간(시계) -->
         <div id="presenter-clock">00:00</div>
         
         <div id="empty-state">
@@ -582,10 +645,8 @@
         </div>
     </main>
 
-    <!-- 메모 크기 조절 리사이저 -->
     <div id="memo-resizer" class="resizer hidden"></div>
 
-    <!-- 우측 점검 패널 (키워드, 뱃지) -->
     <aside id="side-summary-panel" class="memo-panel hidden">
         <div class="memo-header">
             <span id="side-summary-title">점검 패널</span>
@@ -593,9 +654,7 @@
                 <button class="btn" onclick="app.closeSideSummary()" style="padding:0 8px; margin:0; height: 28px;" title="닫기"><i class="fas fa-times"></i></button>
             </div>
         </div>
-        <div class="memo-content" id="side-summary-content" style="padding: 0;">
-            <!-- 요약 내용이 렌더링됩니다 -->
-        </div>
+        <div class="memo-content" id="side-summary-content" style="padding: 0;"></div>
     </aside>
 
     <aside id="memo-panel" class="memo-panel hidden">
@@ -624,9 +683,7 @@
                 <button class="btn" style="padding: 0 10px;" onclick="document.getElementById('summary-modal').style.display='none'"><i class="fas fa-times"></i></button>
             </div>
         </div>
-        <div id="summary-content" style="overflow-y: auto; flex: 1; padding-right: 10px; font-size: 15px;">
-            <!-- 요약 내용이 렌더링됩니다 -->
-        </div>
+        <div id="summary-content" style="overflow-y: auto; flex: 1; padding-right: 10px; font-size: 15px;"></div>
     </div>
 </div>
 
@@ -687,7 +744,6 @@
         </button>
     </div>
 
-    <!-- 목록 툴바 -->
     <div class="ms-toolbar" id="ms-list-toolbar">
         <div class="ms-toolbar-row">
             <select id="ms-source-filter" style="width: 130px;"></select>
@@ -706,10 +762,8 @@
         </div>
     </div>
 
-    <!-- 목록 뷰 -->
     <div class="ms-body" id="ms-list-view"></div>
 
-    <!-- 입력/수정 폼 뷰 -->
     <div class="ms-body" id="ms-form-view" style="display: none;">
         <div class="ms-form-box">
             <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--border-color);">
@@ -732,7 +786,6 @@
                 </div>
             </div>
 
-            <!-- 청킹 폼 -->
             <div id="ms-form-chunk-fields" style="display: flex; flex-direction: column; gap: 12px;">
                 <div class="ms-form-group">
                     <label>메인 주제 (Topic Title) *</label>
@@ -751,7 +804,6 @@
                 <div id="ms-c-masters-container" style="display: flex; flex-direction: column; gap: 8px;"></div>
             </div>
 
-            <!-- 두음 폼 -->
             <div id="ms-form-mn-fields" style="display: none; flex-direction: column; gap: 12px;">
                 <div class="ms-form-group">
                     <label>대상 주제 / 문제 *</label>
@@ -785,8 +837,64 @@
 <div id="toast">Message</div>
 
 <script>
-pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+// ===========================================================================
+// 1. 네트워크 상태 감지 (오프라인 배너 & 오프라인 헤더 텍스트 모드)
+// ===========================================================================
+function updateNetworkStatus() {
+    const banner = document.getElementById('offline-banner');
+    const isOffline = !navigator.onLine;
+    if (banner) {
+        banner.style.display = isOffline ? 'block' : 'none';
+    }
+    document.documentElement.classList.toggle('offline-mode', isOffline);
+}
 
+window.addEventListener('online', updateNetworkStatus);
+window.addEventListener('offline', updateNetworkStatus);
+updateNetworkStatus();
+
+// ===========================================================================
+// 2. 안전한 동적 JS 로더 (CDN -> 로컬 폴백, document.write 미사용, 순서 보장)
+// ===========================================================================
+function loadScriptWithFallback(cdnUrl, localUrl) {
+    return new Promise((resolve) => {
+        const script = document.createElement('script');
+        script.src = cdnUrl;
+        script.async = false;
+        script.onload = () => resolve({ loaded: true, source: 'cdn' });
+        script.onerror = () => {
+            const fallback = document.createElement('script');
+            fallback.src = localUrl;
+            fallback.async = false;
+            fallback.onload = () => resolve({ loaded: true, source: 'local' });
+            fallback.onerror = () => resolve({ loaded: false, source: 'none' });
+            document.head.appendChild(fallback);
+        };
+        document.head.appendChild(script);
+    });
+}
+
+const REQUIRED_SCRIPTS = [
+    {
+        name: 'pdfjs',
+        cdn: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+        local: '../nexus/pdf.min.js'
+    },
+    {
+        name: 'jspdf',
+        cdn: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
+        local: '../nexus/jspdf.umd.min.js'
+    },
+    {
+        name: 'pdflib',
+        cdn: 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js',
+        local: '../nexus/pdf-lib.min.js'
+    }
+];
+
+// ===========================================================================
+// 3. Presenter 메인 애플리케이션
+// ===========================================================================
 const app = {
     db: null, 
     fileId: null, 
@@ -830,7 +938,23 @@ const app = {
         });
     },
 
-    async init() {
+    async init(loadResults = []) {
+        const pdfjsResult = loadResults.find(r => r.name === 'pdfjs');
+        if (typeof pdfjsLib !== 'undefined') {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = (pdfjsResult && pdfjsResult.source === 'local') || !navigator.onLine
+                ? '../nexus/pdf.worker.min.js'
+                : 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        } else {
+            const emptyState = document.getElementById('empty-state');
+            if (emptyState) {
+                emptyState.innerHTML = `
+                    <i class="far fa-file-pdf" style="color: #ef4444;"></i>
+                    <h2>PDF 렌더링 라이브러리를 불러오지 못했습니다</h2>
+                    <p>네트워크 연결 또는 로컬 경로(<code>../nexus/pdf.min.js</code>)를 확인해 주세요.<br>메모 및 학습 마스터 등 기타 기능은 정상적으로 사용할 수 있습니다.</p>
+                `;
+            }
+        }
+
         await this.initDB();
         document.getElementById('file-upload').addEventListener('change', (e) => this.loadPDFs(e));
         
@@ -882,7 +1006,6 @@ const app = {
             }
         });
 
-        // 리사이저 설정
         this.setupResizer();
         this.startClock();
 
@@ -1047,6 +1170,10 @@ const app = {
     },
 
     async loadPDFs(e) {
+        if (typeof pdfjsLib === 'undefined') {
+            this.showToast("PDF.js 라이브러리가 로드되지 않아 문서를 열 수 없습니다.");
+            return;
+        }
         const files = Array.from(e.target.files);
         if (files.length === 0) return;
         e.target.blur(); 
@@ -1165,6 +1292,7 @@ const app = {
     },
 
     async renderPage(num) {
+        if (typeof pdfjsLib === 'undefined' || !this.pdfDoc) return;
         this.commitText();
         this.pageRendering = true;
         document.querySelector('main').scrollTop = 0;
@@ -1644,13 +1772,13 @@ const app = {
     clearPage() { 
         this.drawCtx.clearRect(0, 0, this.drawCanvas.width, this.drawCanvas.height); 
         document.querySelectorAll(`.draggable-item[data-page="${this.pageNum}"]`).forEach(el => el.remove()); 
-        // DO NOT delete this.underlines, DO NOT remove .text-mark-item
         this.savePageData(this.pageNum); 
         this.showToast("드로잉 및 스티커 초기화 완료 (마킹 및 요약은 보존됨)"); 
     },
 
     async downloadPDF() {
         if (!this.pdfDoc || !this.fileId) return this.showToast("열려있는 PDF가 없습니다.");
+        if (typeof window.PDFLib === 'undefined') return this.showToast("PDF 저장 라이브러리(pdf-lib)를 불러오지 못했습니다.");
         this.showToast("원본 유지 및 수정사항 병합 중... (초고속 모드)"); 
         this.commitText();
 
@@ -1805,9 +1933,6 @@ const app = {
             
             for (let i = 0; i < rects.length; i++) {
                 const rect = rects[i];
-              
-				// 브라우저 다중 선택 시 발생하는 얇은 유령 영역(통상 8~10px)만 완벽 차단
-                // (좌측 여백 제한을 없애서 좌측에 붙은 정상 텍스트의 마킹 기능 복구)
                 if (rect.width < 10) continue;
               
                 if (rect.right > canvasRect.left && rect.left < canvasRect.right && rect.bottom > canvasRect.top && rect.top < canvasRect.bottom) {
@@ -1842,7 +1967,6 @@ const app = {
                     let baseY = y / this.scale;
 
                     if (markType === 'thick' || markType === 'thin') {
-                        // 텍스트 밑줄의 Y 좌표를 아래쪽 라인 근처로 세밀하게 조정
                         baseY = (line.bottom - (line.bottom - line.top) * 0.15 - canvasRect.top) / this.scale;
                     }
                     this.addMarkDOM(markType, color, baseX, baseY, baseW, baseH, text); 
@@ -1983,7 +2107,7 @@ document.addEventListener('copy', (e) => {
 // ===========================================================================
 window.PMS = (function() {
     const $ = (sel) => document.querySelector(sel);
-    const escMap = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+	const escMap = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, ch => escMap[ch]);
 
     let activeTab = 'chunk';
@@ -2462,7 +2586,7 @@ window.PMS = (function() {
         if (btn) btn.classList.remove('active');
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
+    function initPMS() {
         const sb = $('#master-sidebar');
         $('#ms-btn-refresh').onclick = async () => {
             await syncAllData();
@@ -2489,9 +2613,10 @@ window.PMS = (function() {
         $('#ms-btn-open-full').onclick = () => window.open('../pass/studymaster.html', 'studymaster_full');
 
         updateTabTheme();
-    });
+    }
 
     return {
+        init: initPMS,
         toggle,
         close,
         switchTab,
@@ -2506,7 +2631,20 @@ window.PMS = (function() {
     };
 })();
 
-window.onload = () => app.init();
+// ===========================================================================
+// 4. 부트스트랩: 모든 외부/폴백 스크립트 로딩 완료 후 앱 초기화 실행
+// ===========================================================================
+window.addEventListener('DOMContentLoaded', async () => {
+    updateNetworkStatus();
+    const results = await Promise.all(
+        REQUIRED_SCRIPTS.map(async (item) => {
+            const res = await loadScriptWithFallback(item.cdn, item.local);
+            return { name: item.name, ...res };
+        })
+    );
+    window.PMS.init();
+    await app.init(results);
+});
 </script>
 </body>
 </html>

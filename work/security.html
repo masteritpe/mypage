@@ -690,23 +690,35 @@ body.offline-mode header .btn i { display: none; }
                 <div style="display: flex; gap: 10px;">
                     <!-- 엑셀 결과 저장 버튼 추가 -->
                     <button class="btn btn-accent" onclick="exportVulnSummaryExcel()"><i class="fas fa-file-excel"></i> 엑셀 결과 저장</button>
-                    <!-- ▼▼▼ 출력 함수 변경 ▼▼▼ -->
+					<!-- ▼▼▼ 출력 함수 변경 ▼▼▼ -->
                     <button class="btn btn-secondary" onclick="printVulnSummary()"><i class="fas fa-print"></i> 출력</button>
+                    <button class="btn btn-primary" onclick="printSolutionSummary()"><i class="fas fa-print"></i> 솔루션출력</button>
                 </div>
             </div>
             <div class="paper-sheet">
-				<div class="search-bar" style="background: #f8fafc; padding: 16px; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 15px;">
+				<div class="search-bar" style="background: #f8fafc; padding: 16px; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 15px; align-items: center;">
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <span style="font-weight: 600; font-size: 14px;">월 선택:</span>
                         <select id="summary-page-selector" class="input-modern" style="width: 250px; cursor: pointer;" onchange="loadVulnSummaryData()"></select>
                     </div>
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                        <button type="button" id="btn-summary-unresolved" class="btn btn-accent" style="height: 40px;" onclick="toggleVulnSummaryStatus('미조치')">
+                            <i class="fas fa-exclamation-triangle"></i> 미조치
+                        </button>
+                        <button type="button" id="btn-summary-resolved" class="btn btn-secondary" style="height: 40px;" onclick="toggleVulnSummaryStatus('조치완료')">
+                            <i class="fas fa-check"></i> 조치완료
+                        </button>
+						<button type="button" id="btn-summary-solution" class="btn btn-primary" style="height: 40px;" onclick="openSolutionSummaryModal()">
+                            <i class="fas fa-server"></i> 솔루션 요약
+                        </button>                      
+                    </div>
                     <div style="display: flex; align-items: center; margin-left: auto;">
-                        <span style="font-size: 13px; color: var(--text-sub);"><i class="fas fa-info-circle"></i> 미조치 건 및 조치예정일이 표시됩니다.</span>
+                        <span id="summary-info-text" style="font-size: 13px; color: var(--text-sub);"><i class="fas fa-info-circle"></i> 미조치 건 및 조치예정일이 표시됩니다.</span>
                     </div>
                 </div>
                 
                 <div id="print-area-summary">
-                    <div class="print-header"><h1>보안 취약점 미조치 요약</h1><p id="print-subtitle-summary">데이터를 분석 중입니다...</p></div>
+                    <div class="print-header"><h1 id="print-title-summary">보안 취약점 미조치 요약</h1><p id="print-subtitle-summary">데이터를 분석 중입니다...</p></div>
                     
                     <div class="top-scrollbar-wrapper no-print" id="vuln-summary-top-scroll" style="overflow-x: auto; width: 100%; margin-bottom: 5px;">
                         <div id="vuln-summary-top-scroll-content" style="height: 1px;"></div>
@@ -750,11 +762,15 @@ body.offline-mode header .btn i { display: none; }
                                 <option value="all">전체 시스템</option>
                             </select>
                         </div>
-                        <div style="display: flex; align-items: center; gap: 10px;">
+						<div style="display: flex; align-items: center; gap: 10px;">
                             <span style="font-weight: 600; font-size: 14px;">세부내역:</span>
                             <select id="aggregate-detail-filter" class="input-modern" style="width: 200px; cursor: pointer;" onchange="renderVulnAggregateTable()">
                                 <option value="all">전체 세부내역</option>
                             </select>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <span style="font-weight: 600; font-size: 14px;">게시번호:</span>
+                            <input type="text" id="aggregate-postno-filter" class="input-modern" style="width: 130px;" placeholder="게시번호 검색" oninput="renderVulnAggregateTable()">
                         </div>
                         <div style="display: flex; align-items: center; gap: 10px;">
                             <span style="font-weight: 600; font-size: 14px;">상태:</span>
@@ -1655,12 +1671,50 @@ body.offline-mode header .btn i { display: none; }
                 <input type="text" id="new-data-gather-col-name" placeholder="예: 설치 여부(O, X), 현재 버전, 비고" onkeydown="if(event.key === 'Enter') confirmAddDataGatherColumn();">
             </div>
         </div>
-        <div class="modal-footer">
+		<div class="modal-footer">
             <button class="btn btn-secondary" onclick="closeDataGatherColModal()">취소</button>
             <button class="btn btn-primary" onclick="confirmAddDataGatherColumn()"><i class="fas fa-save"></i> 추가</button>
         </div>
     </div>
-</div>  
+</div>
+
+<!-- 취약점 요약 - 솔루션 요약 모달 -->
+<div class="modal-overlay" id="solution-summary-modal">
+    <div class="modal-content" style="width: 520px; max-width: 92vw;">
+        <div class="modal-header">
+            <h3><i class="fas fa-server"></i> 솔루션 요약</h3>
+            <div class="modal-close" onclick="closeSolutionSummaryModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; font-size: 13px;">
+                <span style="color: var(--text-sub); font-weight: 600;">조회 조건:</span>
+                <span id="sol-summary-month" class="badge badge-blue">-</span>
+                <span id="sol-summary-status" class="badge badge-yellow">-</span>
+            </div>
+
+            <div class="form-group">
+                <label for="sol-summary-select">솔루션 선택 (정보보호시스템 / 세부내역)</label>
+                <select id="sol-summary-select" onchange="renderSolutionSummaryDetail()"></select>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 0;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                    <label style="margin-bottom: 0;">해당 게시번호 <span id="sol-summary-count" style="color: var(--accent); font-weight: 700;"></span></label>
+                    <button type="button" class="btn btn-secondary" style="height: 28px; padding: 0 10px; font-size: 12px;" onclick="copySolutionSummaryNos()">
+                        <i class="fas fa-copy"></i> 번호 복사
+                    </button>
+                </div>
+                <div id="sol-summary-result" style="min-height: 72px; max-height: 220px; overflow-y: auto; padding: 14px; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; font-size: 15px; font-weight: 700; color: var(--text-main); line-height: 1.7; word-break: break-all;">
+                    솔루션을 선택하세요.
+                </div>
+                <div id="sol-summary-unmatched" style="margin-top: 8px; font-size: 12px; color: var(--text-sub); display: none;"></div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="closeSolutionSummaryModal()">닫기</button>
+        </div>
+    </div>
+</div>
   
 <div id="toast"><i class="fas fa-check-circle"></i> <span id="toast-msg"></span></div>
 
@@ -3716,7 +3770,7 @@ body.offline-mode header .btn i { display: none; }
 
     let currentVulnData = [];
 
-    // === 취약점 분석 데이터 로드 및 필터링 ===
+	// === 1. 취약점 분석 데이터 로드 (원본 행/열 인덱스 포함) ===
     async function loadVulnAnalysisData() {
         const targetPage = document.getElementById('analysis-page-selector').value;
         currentVulnData = [];
@@ -3734,12 +3788,12 @@ body.offline-mode header .btn i { display: none; }
 
         pagesToLoad.forEach(page => {
             if(!page.rows) return;
-            page.rows.forEach(rd => {
+            page.rows.forEach((rd, rowIdx) => {
                 const sysName = stripHTML(rd.base[1] || '').trim();
                 if(!sysName) return; 
 
-                page.cveCols.forEach((cveCol, idx) => {
-                    const st = rd.statuses[idx];
+                page.cveCols.forEach((cveCol, colIdx) => {
+                    const st = rd.statuses[colIdx];
                     if(!st) return;
                     
                     const plainStatus = stripHTML(st.status).trim();
@@ -3755,13 +3809,10 @@ body.offline-mode header .btn i { display: none; }
                     }
 
                     if(itemType !== 'none') {
-						// --- 수정된 부분: 해당없음, 미사용 상태일 경우 조치일을 빈칸으로 처리 ---
-                        let actionDate = st.date || '미정';
-                        if (plainStatus.includes("해당없음") || plainStatus.includes("미사용")) {
-                            actionDate = '';
-                        }                      
                         currentVulnData.push({
                             sheetName: page.pageName,
+                            rowIdx: rowIdx,
+                            colIdx: colIdx,
                             system: sysName,
                             detail: stripHTML(rd.base[2] || ''),
                             partner: stripHTML(rd.base[3] || ''),
@@ -3769,9 +3820,9 @@ body.offline-mode header .btn i { display: none; }
                             os: stripHTML(rd.base[5] || ''),
                             vuln: cveCol.cve,
                             cvss: cveCol.cvss || 'None',
-                            status: st.status,
+                            status: plainStatus,
                             itemType: itemType,
-                            date: st.date || '미정'
+                            date: stripHTML(st.date || '').trim()
                         });
                     }
                 });
@@ -3848,19 +3899,19 @@ body.offline-mode header .btn i { display: none; }
         }
     }
     
+	// === 2. 통계 집계 (취약점 부분 검색 및 대소문자 무시 적용) ===
     function updateAnalysisStats() {
         let total = 0, unresolved = 0, resolved = 0;
         
         const sysFilterVal = document.getElementById('analysis-system-filter').value;
-        const partnerFilterVal = document.getElementById('analysis-partner-filter') ? document.getElementById('analysis-partner-filter').value : 'all'; // 협력사 추가
-        let cveFilterVal = document.getElementById('analysis-cve-filter').value.trim();
-        if (cveFilterVal === '') cveFilterVal = 'all';
+        const partnerFilterVal = document.getElementById('analysis-partner-filter') ? document.getElementById('analysis-partner-filter').value : 'all';
+        const cveFilterVal = document.getElementById('analysis-cve-filter').value.trim().toLowerCase();
         const cvssFilterVal = document.getElementById('analysis-cvss-filter') ? document.getElementById('analysis-cvss-filter').value : 'all';
 
         currentVulnData.forEach(item => {
             if (sysFilterVal !== 'all' && item.system !== sysFilterVal) return;
-            if (partnerFilterVal !== 'all' && item.partner !== partnerFilterVal) return; // 협력사 조건 검사 추가
-            if (cveFilterVal !== 'all' && item.vuln !== cveFilterVal) return;
+            if (partnerFilterVal !== 'all' && item.partner !== partnerFilterVal) return;
+            if (cveFilterVal !== '' && !String(item.vuln || '').toLowerCase().includes(cveFilterVal)) return;
             if (cvssFilterVal !== 'all' && item.cvss !== cvssFilterVal) return;
             
             total++;
@@ -3879,7 +3930,8 @@ body.offline-mode header .btn i { display: none; }
         renderVulnTable(filterType);
     }
 
-	function renderVulnTable(filterType) {
+	// === 3. 테이블 렌더링 (부분 검색 + 상태/조치일 직접 수정 지원) ===
+    function renderVulnTable(filterType) {
         if (!filterType && document.querySelector('.vuln-summary-grid .v-card.active')) {
             filterType = document.querySelector('.vuln-summary-grid .v-card.active').getAttribute('data-filter');
         }
@@ -3889,33 +3941,33 @@ body.offline-mode header .btn i { display: none; }
         
         const sysFilterVal = document.getElementById('analysis-system-filter').value;
         const partnerFilterVal = document.getElementById('analysis-partner-filter') ? document.getElementById('analysis-partner-filter').value : 'all'; 
-        let cveFilterVal = document.getElementById('analysis-cve-filter').value.trim();
-        if (cveFilterVal === '') cveFilterVal = 'all';
+        const cveFilterVal = document.getElementById('analysis-cve-filter').value.trim().toLowerCase();
         const cvssFilterVal = document.getElementById('analysis-cvss-filter') ? document.getElementById('analysis-cvss-filter').value : 'all';
         
         updateAnalysisStats(); 
 
-        let filteredItems = currentVulnData.filter(item => {
-            if (sysFilterVal !== 'all' && item.system !== sysFilterVal) return false;
-            if (partnerFilterVal !== 'all' && item.partner !== partnerFilterVal) return false; 
-            if (cveFilterVal !== 'all' && item.vuln !== cveFilterVal) return false;
-            if (cvssFilterVal !== 'all' && item.cvss !== cvssFilterVal) return false;
-            
-            if (filterType === 'unresolved' && item.itemType !== 'unresolved') return false;
-            if (filterType === 'resolved' && item.itemType !== 'resolved') return false;
-            return true;
-        });
+        let filteredItems = currentVulnData
+            .map((item, idx) => ({ item, idx }))
+            .filter(({ item }) => {
+                if (sysFilterVal !== 'all' && item.system !== sysFilterVal) return false;
+                if (partnerFilterVal !== 'all' && item.partner !== partnerFilterVal) return false; 
+                if (cveFilterVal !== '' && !String(item.vuln || '').toLowerCase().includes(cveFilterVal)) return false;
+                if (cvssFilterVal !== 'all' && item.cvss !== cvssFilterVal) return false;
+                
+                if (filterType === 'unresolved' && item.itemType !== 'unresolved') return false;
+                if (filterType === 'resolved' && item.itemType !== 'resolved') return false;
+                return true;
+            });
         
         if(filteredItems.length === 0) {
             tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:30px; font-weight:600; color:var(--text-muted);">조건에 해당하는 데이터가 없습니다.</td></tr>`;
             return;
         }
         
-        filteredItems.forEach((item, i) => {
+        const statusOptions = ['해당없음', '미사용', '조치완료', '미조치', '미관리대상', '영향확인중'];
+
+        filteredItems.forEach(({ item, idx }, i) => {
             const tr = document.createElement('tr');
-            let badgeClass = 'badge-red';
-            if(item.itemType === 'resolved') badgeClass = 'badge-green';
-            else if(item.itemType === 'other') badgeClass = 'badge-gray';
 
             let cvssBadge = '';
             if(item.cvss) {
@@ -3928,17 +3980,15 @@ body.offline-mode header .btn i { display: none; }
                 
                 cvssBadge = `<span style="display:inline-block; padding:2px 8px; border-radius:12px; font-size:11px; font-weight:700; margin-left:6px; ${colorCls}">${item.cvss}</span>`;
             }
-            
-            // --- 수정된 부분: 렌더링 시점에 상태를 확인하여 강제로 날짜를 빈칸 처리 ---
+
             let displayDate = item.date;
-            let plainDate = stripHTML(displayDate).trim();
-            if (!plainDate) displayDate = '미정'; // 날짜가 비어있으면 일단 '미정' 부여
-            
-            // 하지만 상태가 해당없음/미사용이면 무조건 빈칸으로 덮어씀
             if (item.status.includes('해당없음') || item.status.includes('미사용')) {
-                displayDate = ''; 
+                displayDate = '';
             }
-            // ---------------------------------------------------------------------
+
+            const statusCls = item.status === '미조치' ? 'unresolved' : (item.status === '영향확인중' ? 'checking' : '');
+            const opts = statusOptions.includes(item.status) ? statusOptions : [...statusOptions, item.status];
+            const optionsHtml = opts.map(opt => `<option value="${opt}" ${item.status === opt ? 'selected' : ''}>${opt}</option>`).join('');
 
             tr.innerHTML = `
                 <td style="text-align:center;">${i+1}</td>
@@ -3949,14 +3999,61 @@ body.offline-mode header .btn i { display: none; }
                 <td style="text-align:center;">${item.eng}</td>
                 <td style="text-align:center;">${item.os}</td>
                 <td style="text-align:left; line-height:1.8;">${item.vuln} ${cvssBadge}</td>
-                <td style="text-align:center;"><span class="badge ${badgeClass}">${item.status}</span></td>
-                <td style="font-weight:600; color:var(--accent); text-align:center;">${displayDate}</td>
+                <td style="padding:0; text-align:center;">
+                    <select class="status-select ${statusCls}" onchange="updateVulnAnalysisItem(${idx}, 'status', this.value)">
+                        ${optionsHtml}
+                    </select>
+                </td>
+                <td class="editable-cell" contenteditable="true" spellcheck="false" style="font-weight:600; color:var(--accent); text-align:center;" onblur="updateVulnAnalysisItem(${idx}, 'date', this.innerText.trim())">${displayDate}</td>
             `;
             tbody.appendChild(tr);
         });
-    }
 
-	async function exportVulnExcel() {
+        applyLockState();
+    }
+  
+	// === 4. 취약점 분석 테이블 수정 시 DB 및 취약점 작성 탭 동기화 (신규 추가) ===
+    async function updateVulnAnalysisItem(dataIdx, field, newVal) {
+        const item = currentVulnData[dataIdx];
+        if (!item) return;
+
+        if (field === 'status') {
+            if (item.status === newVal) return;
+            item.status = newVal;
+            if (newVal === '미조치') {
+                item.itemType = 'unresolved';
+            } else if (newVal.includes('완료') || newVal.includes('미사용') || newVal.includes('해당없음') || newVal.includes('미관리대상') || newVal.includes('제외')) {
+                item.itemType = 'resolved';
+            } else {
+                item.itemType = 'other';
+            }
+            if (newVal.includes('해당없음') || newVal.includes('미사용')) {
+                item.date = '';
+            }
+        } else if (field === 'date') {
+            if (item.date === newVal) return;
+            item.date = newVal;
+        }
+
+        // IndexedDB 원본 페이지 데이터 업데이트
+        const pageData = await getFromDB('tables', 'vuln_page_' + item.sheetName);
+        if (pageData && pageData.rows[item.rowIdx] && pageData.rows[item.rowIdx].statuses[item.colIdx]) {
+            pageData.rows[item.rowIdx].statuses[item.colIdx].status = item.status;
+            pageData.rows[item.rowIdx].statuses[item.colIdx].date = item.date;
+            await saveToDB('tables', pageData);
+
+            // 현재 취약점 작성 탭에 열려있는 페이지와 같으면 화면도 즉시 동기화
+            if (currentVulnPageName === item.sheetName) {
+                loadVulnCreateData(pageData);
+            }
+        }
+
+        renderVulnTable();
+        showToast('수정 사항이 저장되었습니다.');
+    }  
+
+	// === 5. 엑셀 저장 (상태 select 값 정상 추출) ===
+    async function exportVulnExcel() {
         const wb = new ExcelJS.Workbook();
         const ws = wb.addWorksheet('미조치_취약점_현황');
         ws.columns = [
@@ -3975,10 +4072,12 @@ body.offline-mode header .btn i { display: none; }
         rows.forEach(tr => {
             const tds = tr.querySelectorAll('td');
             if(tds.length === 10) {
+                const statusSel = tds[8].querySelector('select');
+                const statusVal = statusSel ? statusSel.value : tds[8].innerText.trim();
                 ws.addRow([
                     tds[0].innerText.trim(), tds[1].innerText.trim(), tds[2].innerText.trim(),
                     tds[3].innerText.trim(), tds[4].innerText.trim(), tds[5].innerText.trim(),
-                    tds[6].innerText.trim(), tds[7].innerText.trim(), tds[8].innerText.trim(), tds[9].innerText.trim()
+                    tds[6].innerText.trim(), tds[7].innerText.trim(), statusVal, tds[9].innerText.trim()
                 ]);
             }
         });
@@ -3992,7 +4091,6 @@ body.offline-mode header .btn i { display: none; }
             }
         });
 
-        // --- 수정된 부분: 필터 값을 가져와 파일명에 반영 ---
         const sysVal = document.getElementById('analysis-system-filter').value;
         const partnerVal = document.getElementById('analysis-partner-filter').value;
         
@@ -4003,11 +4101,8 @@ body.offline-mode header .btn i { display: none; }
         const blob = new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const a = document.createElement('a'); 
         a.href = URL.createObjectURL(blob); 
-        
-        // 동적 파일명 적용
         a.download = `취약점_분석현황_${sysStr}_${partnerStr}_${dateStr}.xlsx`; 
         a.click();
-        // ------------------------------------------------
     }
 
     async function saveRequestData() {
@@ -6649,6 +6744,329 @@ body.offline-mode header .btn i { display: none; }
       // === 월별 체크 사항 전용 스크립트 기능 끝 ===
       // ==========================================
 
+	// ▼▼▼ 취약점 요약 상태 토글 변수 및 전환 함수 추가 ▼▼▼
+	let currentSummaryStatusFilter = '미조치';
+
+	function toggleVulnSummaryStatus(status) {
+        if (currentSummaryStatusFilter === status) return;
+        currentSummaryStatusFilter = status;
+
+        const btnUnresolved = document.getElementById('btn-summary-unresolved');
+        const btnResolved = document.getElementById('btn-summary-resolved');
+        const infoText = document.getElementById('summary-info-text');
+        const printTitle = document.getElementById('print-title-summary');
+
+        if (status === '미조치') {
+            btnUnresolved.classList.remove('btn-secondary');
+            btnUnresolved.classList.add('btn-accent');
+            btnResolved.classList.remove('btn-accent');
+            btnResolved.classList.add('btn-secondary');
+            if (infoText) infoText.innerHTML = '<i class="fas fa-info-circle"></i> 미조치 건 및 조치예정일이 표시됩니다.';
+            if (printTitle) printTitle.textContent = '보안 취약점 미조치 요약';
+        } else {
+            btnResolved.classList.remove('btn-secondary');
+            btnResolved.classList.add('btn-accent');
+            btnUnresolved.classList.remove('btn-accent');
+            btnUnresolved.classList.add('btn-secondary');
+            if (infoText) infoText.innerHTML = '<i class="fas fa-info-circle"></i> 조치완료 건 및 조치일이 표시됩니다.';
+            if (printTitle) printTitle.textContent = '보안 취약점 조치완료 요약';
+        }
+
+		loadVulnSummaryData();
+    }
+
+    // === 취약점 요약 - 솔루션 요약 모달 로직 ===
+    let currentSolutionSummaryMap = {};
+
+    async function openSolutionSummaryModal() {
+        const targetMonth = document.getElementById('summary-page-selector')?.value;
+        const statusFilter = currentSummaryStatusFilter || '미조치';
+
+        if (!targetMonth || !window.currentVulnMonthGroups || !window.currentVulnMonthGroups[targetMonth]) {
+            alert('조회할 월 데이터가 없습니다.');
+            return;
+        }
+
+        document.getElementById('sol-summary-month').textContent = targetMonth;
+        const statusBadge = document.getElementById('sol-summary-status');
+        statusBadge.textContent = statusFilter;
+        statusBadge.className = 'badge ' + (statusFilter === '미조치' ? 'badge-red' : 'badge-green');
+
+        const pages = window.currentVulnMonthGroups[targetMonth];
+
+        const vulnManageRes = await getFromDB('tables', 'vuln_manage');
+        const vulnManageList = (vulnManageRes && vulnManageRes.data) ? vulnManageRes.data : [];
+
+        const getMatchedManageNos = (cveStr) => {
+            const targetText = stripHTML(cveStr || '').toUpperCase();
+            const targetCves = targetText.match(/CVE-\d{4}-\d+/g) || (targetText ? [targetText] : []);
+            if (targetCves.length === 0) return [];
+            const matchedNos = new Set();
+            vulnManageList.forEach(item => {
+                const no = stripHTML(item.no || '').trim();
+                const vid = stripHTML(item.vulnId || '').toUpperCase();
+                if (!no || !vid) return;
+                if (targetCves.some(cve => vid.includes(cve))) {
+                    matchedNos.add(no);
+                }
+            });
+            return Array.from(matchedNos);
+        };
+
+        const solMap = {};
+        pages.forEach(page => {
+            if (!page.rows || !page.cveCols) return;
+            page.rows.forEach(row => {
+                const no = stripHTML(row.base?.[0] || '').trim();
+                const sysName = stripHTML(row.base?.[1] || '').trim();
+                const sysDetail = stripHTML(row.base?.[2] || '').trim();
+                if (!sysName && !sysDetail) return;
+
+                const solKey = `${no}||${sysName}||${sysDetail}`;
+                const solLabel = sysDetail ? `${sysName} (${sysDetail})` : sysName;
+
+                if (!solMap[solKey]) {
+                    solMap[solKey] = {
+                        no: parseInt(no.replace(/[^0-9]/g, ''), 10) || 9999,
+                        label: solLabel,
+                        postNos: new Set(),
+                        unmatchedCves: new Set()
+                    };
+                }
+
+                page.cveCols.forEach((cveCol, idx) => {
+                    const st = row.statuses && row.statuses[idx];
+                    if (!st) return;
+                    const statusVal = stripHTML(st.status || '').trim();
+                    if (statusVal !== statusFilter) return;
+
+                    const matched = getMatchedManageNos(cveCol.cve);
+                    if (matched.length > 0) {
+                        matched.forEach(mNo => solMap[solKey].postNos.add(mNo));
+                    } else if (cveCol.cve) {
+                        solMap[solKey].unmatchedCves.add(stripHTML(cveCol.cve).trim());
+                    }
+                });
+            });
+        });
+
+        currentSolutionSummaryMap = solMap;
+
+        const selectEl = document.getElementById('sol-summary-select');
+        selectEl.innerHTML = '';
+
+		const sortedKeys = Object.keys(solMap).sort((a, b) => solMap[a].no - solMap[b].no);
+        const activeKeys = sortedKeys.filter(k => solMap[k].postNos.size > 0);
+        const targetKeys = activeKeys.length > 0 ? activeKeys : sortedKeys;
+
+        if (targetKeys.length === 0) {
+            selectEl.innerHTML = '<option value="">표시할 솔루션이 없습니다.</option>';
+        } else {
+            targetKeys.forEach(key => {
+                const item = solMap[key];
+                const cnt = item.postNos.size;
+                const op = document.createElement('option');
+                op.value = key;
+                op.textContent = `${item.label} (${cnt}건)`;
+                selectEl.appendChild(op);
+            });
+        }
+
+        renderSolutionSummaryDetail();
+        document.getElementById('solution-summary-modal').classList.add('active');
+    }
+
+    function renderSolutionSummaryDetail() {
+        const key = document.getElementById('sol-summary-select')?.value;
+        const resultEl = document.getElementById('sol-summary-result');
+        const countEl = document.getElementById('sol-summary-count');
+        const unmatchedEl = document.getElementById('sol-summary-unmatched');
+
+        const item = currentSolutionSummaryMap[key];
+        if (!item) {
+            resultEl.textContent = '해당 조건의 데이터가 없습니다.';
+            countEl.textContent = '(0건)';
+            unmatchedEl.style.display = 'none';
+            return;
+        }
+
+		const nos = Array.from(item.postNos).sort((a, b) =>
+            a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+        );
+
+        countEl.textContent = `(총 ${nos.length}건)`;
+
+        if (nos.length > 0) {
+            resultEl.textContent = nos.join(', ');
+            resultEl.style.color = 'var(--text-main)';
+        } else {
+            resultEl.textContent = '매칭된 게시번호가 없습니다.';
+            resultEl.style.color = 'var(--text-muted)';
+        }
+
+        unmatchedEl.style.display = 'none';
+    }
+
+    function copySolutionSummaryNos() {
+        const key = document.getElementById('sol-summary-select')?.value;
+        const item = currentSolutionSummaryMap[key];
+        if (!item || item.postNos.size === 0) {
+            showToast('복사할 게시번호가 없습니다.');
+            return;
+        }
+        const text = Array.from(item.postNos)
+            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+            .join(', ');
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(() => showToast('게시번호가 복사되었습니다.'));
+        } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('게시번호가 복사되었습니다.');
+        }
+    }
+
+	function closeSolutionSummaryModal() {
+        document.getElementById('solution-summary-modal').classList.remove('active');
+    }
+
+    async function printSolutionSummary() {
+        const targetMonth = document.getElementById('summary-page-selector')?.value;
+        const statusFilter = currentSummaryStatusFilter || '미조치';
+
+        if (!targetMonth || !window.currentVulnMonthGroups || !window.currentVulnMonthGroups[targetMonth]) {
+            alert('출력할 월 데이터가 없습니다.');
+            return;
+        }
+
+        const pages = window.currentVulnMonthGroups[targetMonth];
+        const vulnManageRes = await getFromDB('tables', 'vuln_manage');
+        const vulnManageList = (vulnManageRes && vulnManageRes.data) ? vulnManageRes.data : [];
+
+        const getMatchedManageNos = (cveStr) => {
+            const targetText = stripHTML(cveStr || '').toUpperCase();
+            const targetCves = targetText.match(/CVE-\d{4}-\d+/g) || (targetText ? [targetText] : []);
+            if (targetCves.length === 0) return [];
+            const matchedNos = new Set();
+            vulnManageList.forEach(item => {
+                const no = stripHTML(item.no || '').trim();
+                const vid = stripHTML(item.vulnId || '').toUpperCase();
+                if (!no || !vid) return;
+                if (targetCves.some(cve => vid.includes(cve))) {
+                    matchedNos.add(no);
+                }
+            });
+            return Array.from(matchedNos);
+        };
+
+        const solMap = {};
+        pages.forEach(page => {
+            if (!page.rows || !page.cveCols) return;
+            page.rows.forEach(row => {
+                const no = stripHTML(row.base?.[0] || '').trim();
+                const sysName = stripHTML(row.base?.[1] || '').trim();
+                const sysDetail = stripHTML(row.base?.[2] || '').trim();
+                if (!sysName && !sysDetail) return;
+
+                const solKey = `${no}||${sysName}||${sysDetail}`;
+                if (!solMap[solKey]) {
+                    solMap[solKey] = {
+                        noText: no || '-',
+                        noNum: parseInt(no.replace(/[^0-9]/g, ''), 10) || 9999,
+                        sysName,
+                        sysDetail,
+                        postNos: new Set(),
+                        unmatchedCves: new Set()
+                    };
+                }
+
+                page.cveCols.forEach((cveCol, idx) => {
+                    const st = row.statuses && row.statuses[idx];
+                    if (!st) return;
+                    const statusVal = stripHTML(st.status || '').trim();
+                    if (statusVal !== statusFilter) return;
+
+                    const matched = getMatchedManageNos(cveCol.cve);
+                    if (matched.length > 0) {
+                        matched.forEach(mNo => solMap[solKey].postNos.add(mNo));
+                    } else if (cveCol.cve) {
+                        solMap[solKey].unmatchedCves.add(stripHTML(cveCol.cve).trim());
+                    }
+                });
+            });
+        });
+
+        const sortedList = Object.values(solMap).sort((a, b) => a.noNum - b.noNum);
+
+        let printDiv = document.getElementById('vuln-summary-print-container');
+        if (!printDiv) {
+            printDiv = document.createElement('div');
+            printDiv.id = 'vuln-summary-print-container';
+            document.body.appendChild(printDiv);
+        }
+
+        let rowsHtml = '';
+        if (sortedList.length === 0) {
+            rowsHtml = `<tr><td colspan="5" style="border:1px solid #000; padding:16px; text-align:center;">출력할 솔루션 데이터가 없습니다.</td></tr>`;
+        } else {
+            sortedList.forEach(item => {
+				const nos = Array.from(item.postNos).sort((a, b) =>
+                    a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+                );
+                const totalCnt = nos.length;
+                const postDisplay = nos.length > 0 ? nos.join(', ') : '-';
+
+                rowsHtml += `
+                    <tr>
+                        <td style="border:1px solid #000; padding:6px; text-align:center;">${item.noText}</td>
+                        <td style="border:1px solid #000; padding:6px; text-align:left; font-weight:600;">${item.sysName}</td>
+                        <td style="border:1px solid #000; padding:6px; text-align:left;">${item.sysDetail}</td>
+                        <td style="border:1px solid #000; padding:6px; text-align:center; font-weight:700;">${totalCnt > 0 ? totalCnt + '건' : '-'}</td>
+                        <td style="border:1px solid #000; padding:6px; text-align:left; word-break:break-all;">${postDisplay}</td>
+                    </tr>
+                `;
+            });
+        }
+
+        printDiv.innerHTML = `
+            <div class="print-page" style="width: 100%; margin-bottom: 20px;">
+                <div class="print-header" style="display:block; text-align:center; margin-bottom:15px;">
+                    <h1 style="font-size:18pt; margin-bottom:5px;">솔루션별 취약점 ${statusFilter} 요약</h1>
+                    <p style="font-size:10pt; color:#555;">[${targetMonth}] 전체 솔루션 ${statusFilter} 게시번호 현황</p>
+                </div>
+                <table class="data-table" style="width: 100%; border-collapse: collapse; font-size: 9.5pt; border: 1px solid #000; table-layout: auto;">
+                    <thead>
+                        <tr>
+                            <th style="width: 6%; border:1px solid #000; padding:6px; background:#f1f5f9; -webkit-print-color-adjust:exact;">번호</th>
+                            <th style="width: 18%; border:1px solid #000; padding:6px; background:#f1f5f9; -webkit-print-color-adjust:exact;">정보보호시스템</th>
+                            <th style="width: 18%; border:1px solid #000; padding:6px; background:#f1f5f9; -webkit-print-color-adjust:exact;">세부내역</th>
+                            <th style="width: 8%; border:1px solid #000; padding:6px; background:#f1f5f9; -webkit-print-color-adjust:exact;">건수</th>
+                            <th style="width: 50%; border:1px solid #000; padding:6px; background:#f1f5f9; -webkit-print-color-adjust:exact;">해당 게시번호</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rowsHtml}
+                    </tbody>
+                </table>
+            </div>
+        `;
+
+		const originalTitle = document.title;
+        document.title = `솔루션별_취약점_요약_${targetMonth}_${statusFilter}`;
+
+        document.body.classList.add('printing-vuln-summary');
+        window.print();
+        setTimeout(() => {
+            document.body.classList.remove('printing-vuln-summary');
+            document.title = originalTitle;
+        }, 100);
+    }
+  
 	// ▼▼▼ 취약점 요약 데이터 로드 함수 추가 (스크립트 아무 곳이나 상관없음) ▼▼▼
 	async function loadVulnSummaryData() {
         const targetMonth = document.getElementById('summary-page-selector').value;
@@ -6659,7 +7077,7 @@ body.offline-mode header .btn i { display: none; }
         tbody.innerHTML = '';
         
         if (!targetMonth || !window.currentVulnMonthGroups || !window.currentVulnMonthGroups[targetMonth]) return;
-        document.getElementById('print-subtitle-summary').textContent = `[${targetMonth}] 미조치 취약점 요약 장표`;
+        document.getElementById('print-subtitle-summary').textContent = `[${targetMonth}] ${currentSummaryStatusFilter} 취약점 요약 장표`;
         
 		const pages = window.currentVulnMonthGroups[targetMonth];
 
@@ -6694,9 +7112,9 @@ body.offline-mode header .btn i { display: none; }
             }
         });
 
-        // 1-1. 전체 데이터(시스템) 중 '미조치' 상태가 단 1개라도 존재하는 CVE 컬럼만 필터링 (해당 없는 컬럼 숨김)
+		// 1-1. 전체 데이터(시스템) 중 선택된 상태(미조치/조치완료)가 단 1개라도 존재하는 CVE 컬럼만 필터링
         let mergedCVEs = tempCVEs.filter(cveCol => {
-            let hasUnresolved = false;
+            let hasTargetStatus = false;
             for (let page of pages) {
                 if (!page.rows || !page.cveCols) continue;
                 
@@ -6706,19 +7124,19 @@ body.offline-mode header .btn i { display: none; }
                 for (let row of page.rows) {
                     if (row.statuses && row.statuses[cveIdx]) {
                         const status = stripHTML(row.statuses[cveIdx].status).trim();
-                        if (status === '미조치') {
-                            hasUnresolved = true;
+                        if (status === currentSummaryStatusFilter) {
+                            hasTargetStatus = true;
                             break;
                         }
                     }
                 }
-                if (hasUnresolved) break;
+                if (hasTargetStatus) break;
             }
-            return hasUnresolved;
+            return hasTargetStatus;
         });
 
         if (mergedCVEs.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; padding:30px; font-weight:600; color:var(--text-muted);">해당 월에 미조치된 취약점(CVE)이 없습니다.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; padding:30px; font-weight:600; color:var(--text-muted);">해당 월에 ${currentSummaryStatusFilter} 상태인 취약점(CVE)이 없습니다.</td></tr>`;
             return;
         }
 
@@ -6773,10 +7191,10 @@ body.offline-mode header .btn i { display: none; }
                 td.style.textAlign = 'center';
                 td.style.verticalAlign = 'middle';
                 
-                let unresolvedFound = false;
+				let targetFound = false;
                 let actionDate = '';
 
-                // 통합된 페이지들을 순회하며 해당 시스템의 미조치 건 탐색
+                // 통합된 페이지들을 순회하며 해당 시스템의 선택 상태(미조치/조치완료) 건 탐색
                 for (let page of pages) {
                     if (!page.rows) continue;
                     
@@ -6786,8 +7204,8 @@ body.offline-mode header .btn i { display: none; }
                         const cveIdx = page.cveCols.findIndex(c => c.cve.trim() === cveCol.cve.trim());
                         if (cveIdx !== -1 && row.statuses && row.statuses[cveIdx]) {
                             const status = stripHTML(row.statuses[cveIdx].status).trim();
-                            if (status === '미조치') {
-                                unresolvedFound = true;
+                            if (status === currentSummaryStatusFilter) {
+                                targetFound = true;
                                 actionDate = stripHTML(row.statuses[cveIdx].date).replace(/ /g, '').trim();
                                 break; 
                             }
@@ -6795,14 +7213,18 @@ body.offline-mode header .btn i { display: none; }
                     }
                 }
 
-				// 미조치 건이 있을 경우 주황색 배경과 조치(예정)일 및 매칭된 관리번호 렌더링
-                if (unresolvedFound) {
+				// 선택 상태 건이 있을 경우 상태별 배경색(미조치: 주황 / 조치완료: 초록) 및 날짜·관리번호 렌더링
+                if (targetFound) {
+                    const isResolved = (currentSummaryStatusFilter === '조치완료');
                     const matchedNos = getMatchedManageNos(cveCol.cve);
-                    const dateHtml = actionDate ? `<span style="font-weight:700; color:#c2410c;">${actionDate}</span>` : '';
+                    const textColor = isResolved ? '#15803d' : '#c2410c';
+                    const bgColor = isResolved ? '#f0fdf4' : '#fff7ed';
+                    const dateText = actionDate || (isResolved ? '완료' : '');
+                    const dateHtml = dateText ? `<span style="font-weight:700; color:${textColor};">${dateText}</span>` : '';
                     const noHtml = matchedNos.length > 0 ? `<div style="font-size:11px; font-weight:600; color:#64748b; margin-top:2px;">${matchedNos.join(', ')}</div>` : '';
                     td.innerHTML = `${dateHtml}${noHtml}`;
-                    td.style.backgroundColor = '#fff7ed'; 
-                    td.classList.add('summary-unresolved'); // 출력용 클래스
+                    td.style.backgroundColor = bgColor;
+                    td.classList.add(isResolved ? 'summary-resolved' : 'summary-unresolved'); // 출력용 클래스
                 }
                 tr.appendChild(td);
             });
@@ -6845,9 +7267,9 @@ body.offline-mode header .btn i { display: none; }
             let pageHtml = `
                 <div class="print-page" style="${p < pages - 1 ? 'page-break-after: always;' : ''} width: 100%; margin-bottom: 0;">
                     <!-- ▼ 여백 및 폰트 축소 (16개 시스템 1장 표시용) -->
-                    <div class="print-header" style="text-align:center; margin-bottom:10px;">
-                        <h1 style="font-size:16pt; margin-bottom:4px;">보안 취약점 미조치 요약</h1>
-                        <p style="font-size:9pt; margin-bottom:0; color:#555;">[${targetMonth}] 정보보호시스템 별 미조치 내역 ${pages > 1 ? `(페이지 ${p+1}/${pages})` : ''}</p>
+					<div class="print-header" style="text-align:center; margin-bottom:10px;">
+                        <h1 style="font-size:16pt; margin-bottom:4px;">보안 취약점 ${currentSummaryStatusFilter} 요약</h1>
+                        <p style="font-size:9pt; margin-bottom:0; color:#555;">[${targetMonth}] 정보보호시스템 별 ${currentSummaryStatusFilter} 내역 ${pages > 1 ? `(페이지 ${p+1}/${pages})` : ''}</p>
                     </div>
                     <table class="data-table" style="width: 100%; border-collapse: collapse; font-size: 8pt; border: 1px solid #000; table-layout: auto;">
                         <thead>
@@ -6874,10 +7296,11 @@ body.offline-mode header .btn i { display: none; }
                 for (let i = cveStartIndex; i < cveEndIndex; i++) {
                     const td = tr.cells[baseColsCount + i];
                     
-                    let bgStyle = "";
-                    // '미조치' 텍스트가 없으므로 클래스를 기준으로 판단
+					let bgStyle = "";
                     if (td.classList.contains('summary-unresolved')) {
                         bgStyle = "background-color:#fff7ed !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;";
+                    } else if (td.classList.contains('summary-resolved')) {
+                        bgStyle = "background-color:#f0fdf4 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;";
                     }
                     
                     pageHtml += `<td style="border:1px solid #000; padding:4px; text-align:center; ${bgStyle}">${td.innerHTML}</td>`;
@@ -6889,9 +7312,21 @@ body.offline-mode header .btn i { display: none; }
             printDiv.innerHTML += pageHtml;
         }
 
+		const statusLabel = currentSummaryStatusFilter || '미조치';
+        const prevTitle = document.title;
+        document.title = `취약점_요약_${targetMonth}_${statusLabel}`;
         document.body.classList.add('printing-vuln-summary');
-        window.print();
-        setTimeout(() => { document.body.classList.remove('printing-vuln-summary'); }, 100);
+
+        const restoreAfterPrint = () => {
+            document.body.classList.remove('printing-vuln-summary');
+            document.title = prevTitle;
+            window.removeEventListener('afterprint', restoreAfterPrint);
+        };
+        window.addEventListener('afterprint', restoreAfterPrint);
+
+        setTimeout(() => {
+            window.print();
+        }, 50);
     }
 	// ▼▼▼ 취약점 요약 엑셀 추출 함수 추가 ▼▼▼
     async function exportVulnSummaryExcel() {
@@ -6960,12 +7395,14 @@ body.offline-mode header .btn i { display: none; }
             });
         });
 
-        // 5. 파일 저장 처리
+		// 5. 파일 저장 처리
+        const statusLabel = currentSummaryStatusFilter || '미조치';
+        const safeMonth = String(targetMonth).replace(/[\\/:*?"<>|]/g, '_');
         const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
         const blob = new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const a = document.createElement('a'); 
         a.href = URL.createObjectURL(blob); 
-        a.download = `취약점_미조치요약_${targetMonth}_${dateStr}.xlsx`; 
+        a.download = `취약점_요약_${safeMonth}_${statusLabel}_${dateStr}.xlsx`; 
         a.click();
     }  
   
@@ -7334,6 +7771,7 @@ body.offline-mode header .btn i { display: none; }
 	function renderVulnAggregateTable() {
         const sysVal = document.getElementById('aggregate-system-filter').value;
         const detailVal = document.getElementById('aggregate-detail-filter').value;
+        const postNoVal = (document.getElementById('aggregate-postno-filter')?.value || '').trim().toLowerCase();
         const statusVal = document.getElementById('aggregate-status-filter').value;
         const startDate = document.getElementById('aggregate-date-start').value;
         const endDate = document.getElementById('aggregate-date-end').value;
@@ -7344,6 +7782,9 @@ body.offline-mode header .btn i { display: none; }
         let subtitle = sysVal === 'all' ? '전체 시스템 취약점 집계' : `[${sysVal}] 취약점 집계`;
         if (detailVal !== 'all') {
             subtitle += ` / 세부내역: ${detailVal}`;
+        }
+        if (postNoVal !== '') {
+            subtitle += ` / 게시번호: ${postNoVal}`;
         }
         if (statusVal !== 'all') {
             subtitle += ` / 상태: ${statusVal}`;
@@ -7373,6 +7814,7 @@ body.offline-mode header .btn i { display: none; }
         const filtered = currentVulnAggregateData.filter(item => {
             if (sysVal !== 'all' && item.system !== sysVal) return false;
             if (detailVal !== 'all' && item.detail !== detailVal) return false;
+            if (postNoVal !== '' && !String(item.postNo || '').toLowerCase().includes(postNoVal)) return false;
             if (statusVal !== 'all' && item.status !== statusVal) return false;
             if (!matchesDateRange(item.postDate)) return false;
             return true;
