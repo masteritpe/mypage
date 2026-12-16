@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>보안유지보수 - CVE</title>
+
+<!-- 외부 라이브러리 및 폰트 (폴백 처리 적용) -->
+<script>
+    function handleCssFallback(linkEl, localPath, failClass) {
+        if (!linkEl.dataset.fallback) {
+            linkEl.dataset.fallback = "true";
+            linkEl.href = localPath;
+        } else {
+            if (failClass) document.documentElement.classList.add(failClass);
+        }
+    }
+</script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" onerror="handleCssFallback(this, '../nexus/all.min.css', 'icons-failed')">
+<link href="https://cdn.jsdelivr.net/gh/sunn-us/SUIT/fonts/static/woff2/SUIT.css" rel="stylesheet" onerror="handleCssFallback(this, '../nexus/SUIT.css', null)">
+<link rel="stylesheet" href="css/common.css">
+</head>
+<body>
+
+<div id="offline-banner">현재 기기가 오프라인 상태입니다. 모든 데이터는 안전하게 저장되며 로컬 오프라인 모드가 적용됩니다.</div>
+<header>
+    <div style="display:flex; align-items:center; gap: 15px;">
+        <button class="btn btn-secondary" onclick="toggleSidebar()" style="padding: 0 12px; height: 36px; border: none; font-size: 16px;" title="메뉴 토글">
+            <i class="fas fa-bars"></i>
+        </button>
+        <div class="brand"><i class="fas fa-shield-halved"></i> 보안유지보수</div>
+        <nav class="page-nav" aria-label="페이지 전환">
+            <button type="button" class="page-nav-item" onclick="navigateToPage('maintenance.html')"><i class="fas fa-wrench"></i> 유지보수</button>
+            <button type="button" class="page-nav-item active" onclick="navigateToPage('cve.html')"><i class="fas fa-bug"></i> CVE</button>
+            <button type="button" class="page-nav-item" onclick="navigateToPage('cce.html')"><i class="fas fa-clipboard-check"></i> CCE</button>
+        </nav>
+    </div>
+    <div style="display:flex; gap:10px;">
+        <button class="btn btn-secondary" id="btn-lock" onclick="toggleLock()"><i class="fas fa-lock"></i> 입력 활성</button>
+        <button class="btn btn-secondary" onclick="exportDatabaseBackup()"><i class="fas fa-download"></i> 전체 백업 (JSON)</button>
+        <input type="file" id="inp-restore" accept=".json" style="display:none;" onchange="importDatabaseBackup(event)">
+        <button class="btn btn-secondary btn-edit-only" onclick="document.getElementById('inp-restore').click()"><i class="fas fa-upload"></i> 복원</button>
+        <button class="btn btn-primary btn-edit-only" onclick="forceSaveAll()"><i class="fas fa-save"></i> 저장</button>
+    </div>
+</header>
+
+<div class="workspace">
+    <aside class="sidebar">
+        <div class="sidebar-title">CVE 취약점 메뉴</div>
+        <div class="nav-item active" data-target="tab-vuln-manage"><i class="fas fa-tasks"></i> 취약점 관리</div>
+        <div class="nav-item" data-target="tab-vuln-create"><i class="fas fa-edit"></i> 취약점 작성</div>
+        <div class="nav-item" data-target="tab-vuln"><i class="fas fa-bug"></i> 취약점 분석</div>
+        <div class="nav-item" data-target="tab-vuln-summary"><i class="fas fa-table"></i> 취약점 요약</div>
+        <div class="nav-item" data-target="tab-vuln-aggregate"><i class="fas fa-chart-bar"></i> 취약점 집계</div>
+    </aside>
+
+    <main class="main-content">
+		<!-- 1-1. 취약점 관리 탭 -->
+        <div id="tab-vuln-manage" class="tab-pane active">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-tasks"></i> 취약점 관리</h1>
+                <div style="display: flex; gap: 10px;">
+                    <input type="file" id="excel-upload-vuln-manage" accept=".xlsx, .xls" style="display: none;">
+                    <button class="btn btn-danger btn-edit-only" onclick="clearData('vuln_manage')"><i class="fas fa-trash-alt"></i> 데이터 초기화</button>
+                    <button class="btn btn-secondary" onclick="downloadVulnManageTemplate()"><i class="fas fa-download"></i> 양식 다운로드</button>
+                    <button class="btn btn-secondary btn-edit-only" onclick="document.getElementById('excel-upload-vuln-manage').click()"><i class="fas fa-upload"></i> 데이터 로드</button>
+                    <button class="btn btn-accent" onclick="exportVulnManageExcel()"><i class="fas fa-file-excel"></i> 엑셀 저장</button>
+                    <button class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+
+            <div class="paper-sheet">
+                <div class="search-bar no-print" style="background: #f8fafc; padding: 16px; border-radius: 8px; justify-content: space-between; align-items: center;">
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <span style="font-weight: 600; font-size: 14px;">검색:</span>
+                        <input type="text" id="vuln-manage-search" class="input-modern" style="width: 320px;" placeholder="관리번호, 취약점 게시명, 취약점 ID, 게시일 검색" oninput="filterVulnManageTable()">
+                    </div>
+                    <button class="btn btn-secondary btn-edit-only" onclick="addVulnManageRow()"><i class="fas fa-plus"></i> 새 행 추가</button>
+                </div>
+
+                <div id="print-area-vuln-manage">
+                    <div class="print-header">
+                        <h1>취약점 관리 목록</h1>
+                        <p>취약점 게시 및 CVE-ID 관리 현황</p>
+                    </div>
+                    <div class="data-table-wrapper">
+                        <table class="data-table" id="vuln-manage-table">
+							<thead>
+                                <tr>
+                                    <th style="width: 10%; min-width: 90px; cursor: pointer; user-select: none;" onclick="toggleVulnManageSort(0)">관리번호 <span class="vm-sort-icon" data-col="0">▼</span></th>
+                                    <th style="width: 48%; min-width: 320px; cursor: pointer; user-select: none;" onclick="toggleVulnManageSort(1)">취약점 게시명 <span class="vm-sort-icon" data-col="1"></span></th>
+                                    <th style="width: 22%; min-width: 160px; cursor: pointer; user-select: none;" onclick="toggleVulnManageSort(2)">취약점 ID <span class="vm-sort-icon" data-col="2"></span></th>
+                                    <th style="width: 14%; min-width: 120px; cursor: pointer; user-select: none;" onclick="toggleVulnManageSort(3)">게시일 <span class="vm-sort-icon" data-col="3"></span></th>
+                                    <th style="width: 6%; min-width: 60px;" class="no-print">관리</th>
+                                </tr>
+                            </thead>
+                            <tbody id="vuln-manage-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>      
+      
+        <!-- 2. 취약점 작성 탭 (다중 페이지 적용) -->
+        <div id="tab-vuln-create" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-edit"></i> 취약점 작성</h1>
+                <div style="display: flex; gap: 10px;">
+                    <input type="file" id="excel-upload-vuln-create" accept=".xlsx, .xls" style="display: none;">
+                    <input type="file" id="excel-upload-vuln-modify" accept=".xlsx, .xls" style="display: none;">
+                    
+                    <button class="btn btn-danger btn-edit-only" onclick="clearVulnCreate()"><i class="fas fa-trash-alt"></i> 데이터 초기화</button>
+                    <button class="btn btn-secondary" onclick="downloadVulnCreateTemplate()"><i class="fas fa-download"></i> 양식 다운로드</button>
+                    <button class="btn btn-secondary btn-edit-only" onclick="document.getElementById('excel-upload-vuln-create').click()"><i class="fas fa-upload"></i> 양식 로드</button>
+                    <button class="btn btn-secondary btn-edit-only" onclick="document.getElementById('excel-upload-vuln-modify').click()"><i class="fas fa-file-upload"></i> 수정파일 업로드</button>
+                    <button class="btn btn-accent" onclick="exportVulnCreateExcel()"><i class="fas fa-file-excel"></i> 엑셀 저장 (현재)</button>
+                    <button class="btn btn-primary" onclick="exportVulnCreateExcelAll()"><i class="fas fa-file-excel"></i> 엑셀 저장 (전체)</button>
+                    <button class="btn btn-secondary" onclick="printVulnCreate()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+            
+            <div class="paper-sheet">
+				<div class="search-bar no-print" style="background: #f8fafc; padding: 16px; border-radius: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                        <span style="font-weight: 600; font-size: 14px;">정보보호시스템 조회:</span>
+                        <select id="vuln-create-system-filter" class="input-modern" style="width: 200px; cursor: pointer;" onchange="onVulnCreateSystemFilterChange()">
+                            <option value="ALL">전체 시스템 보기</option>
+                        </select>
+                        <span style="font-weight: 600; font-size: 14px; margin-left: 4px;">세부내역:</span>
+                        <select id="vuln-create-detail-filter" class="input-modern" style="width: 180px; cursor: pointer;" onchange="filterVulnCreateTable()">
+                            <option value="ALL">전체 세부내역</option>
+                        </select>
+                        <span style="font-weight: 600; font-size: 14px; margin-left: 10px;">작업 페이지 선택:</span>
+                        <select id="vuln-page-selector" class="input-modern" style="width: 200px; cursor: pointer;"></select>
+                        <button class="btn btn-secondary btn-edit-only" onclick="addNewVulnPage()" style="height: 40px;"><i class="fas fa-plus"></i> 새 페이지</button>
+                        <button class="btn btn-secondary btn-edit-only" onclick="openVulnPageManagerModal()" style="height: 40px;"><i class="fas fa-layer-group"></i> 관리</button>
+						<div style="display:inline-flex; align-items:center; margin-left:15px; font-size:14px; font-weight:600; color:var(--text-sub); gap:10px;">
+                            <span>
+                                CVE : <span id="cve-count-display" style="color:var(--accent); font-size:16px; margin-left:5px; margin-right:2px; cursor:pointer; text-decoration:underline;" onclick="openCveListModal()">0</span> 개
+                            </span>
+                            <span style="color:var(--border);">|</span>
+                            <span>
+                                미조치 : <span id="unresolved-count-display" style="color:#f97316; font-size:16px; margin-left:5px; margin-right:2px;">0</span> 건
+                            </span>
+                            <span style="color:var(--border);">|</span>
+                            <span>
+                                영향확인중 : <span id="checking-count-display" style="color:#ca8a04; font-size:16px; margin-left:5px; margin-right:2px;">0</span> 건
+                            </span>
+                        </div>               
+                    </div>
+					<div style="display: flex; gap: 10px; align-items: center;">
+                        <span style="font-weight: 600; font-size: 14px; margin-right: 5px;">취약점(CVE) 수동 추가:</span>
+                        <button class="btn btn-secondary btn-edit-only" onclick="addManualVulnColumn()" style="height: 40px;"><i class="fas fa-plus"></i> 컬럼 추가</button>
+						<!-- 입력 완료 숨김 토글 버튼 추가 -->
+                        <button id="btn-toggle-completed" class="btn btn-secondary" onclick="toggleCompletedRows()" style="height: 40px;"><i class="fas fa-eye-slash"></i> 입력 완료 숨기기</button>
+                        <!-- 미조치 조회 토글 버튼 추가 -->
+                        <button id="btn-toggle-unresolved" class="btn btn-secondary" onclick="toggleUnresolvedRows()" style="height: 40px;"><i class="fas fa-exclamation-triangle"></i> 미조치 조회</button>
+                        <!-- 페이지 선택 버튼 추가 -->
+                        <button id="btn-vuln-page-filter" class="btn btn-secondary" onclick="openVulnPageFilterModal()" style="height: 40px;"><i class="fas fa-table"></i> 페이지 선택</button>
+                    </div>
+                </div>
+                
+                <div id="print-area-vuln-create">
+                    <div class="print-header">
+                        <h1>보안 취약점 조치 작성 양식</h1>
+                        <p id="print-subtitle-vuln-create">정보보호시스템 취약점 매핑 및 조치 관리</p>
+                    </div>
+                    
+                    <div class="top-scrollbar-wrapper no-print" id="vuln-create-top-scroll" style="overflow-x: auto; width: 100%; margin-bottom: 5px;">
+                        <div id="vuln-create-top-scroll-content" style="height: 1px;"></div>
+                    </div>
+                    
+                    <div class="data-table-wrapper" id="vuln-create-table-wrapper" style="overflow-x: auto;">
+                        <table class="data-table" id="vuln-create-table">
+                            <thead id="vuln-create-thead">
+                                <tr>
+                                    <th rowspan="2" style="width: 50px; min-width: 50px;">번호</th>
+                                    <th rowspan="2" style="width: 150px; min-width: 150px;">정보보호시스템</th>
+                                    <th rowspan="2" style="width: 150px; min-width: 150px;">세부내역</th>
+                                    <th rowspan="2" style="width: 120px; min-width: 120px;">협력사</th>
+                                    <th rowspan="2" style="width: 100px; min-width: 100px;">엔지니어</th>
+                                    <th rowspan="2" style="width: 100px; min-width: 100px;">OS</th>
+									<th rowspan="2" class="no-print" style="width: 80px; min-width: 80px;">관리</th>                                  
+                                </tr>
+                                <tr id="vuln-create-thead-sub">
+                                </tr>
+                            </thead>
+                            <tbody id="vuln-create-tbody">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. 취약점 분석 탭 -->
+        <div id="tab-vuln" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-bug"></i> 취약점 분석</h1>
+                <div style="display: flex; gap: 10px;">
+                    <button class="btn btn-accent" onclick="exportVulnExcel()"><i class="fas fa-file-excel"></i> 엑셀 분석결과 저장</button>
+                    <button class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+            <div class="paper-sheet">
+                <div class="search-bar" style="background: #f8fafc; padding: 16px; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 15px;">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <span style="font-weight: 600; font-size: 14px;">페이지(월) 선택:</span>
+                        <select id="analysis-page-selector" class="input-modern" style="width: 180px; cursor: pointer;" onchange="loadVulnAnalysisData()"></select>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <span style="font-weight: 600; font-size: 14px;">정보보호시스템:</span>
+                        <select id="analysis-system-filter" class="input-modern" style="width: 180px; cursor: pointer;" onchange="renderVulnTable()"><option value="all">전체</option></select>
+                    </div>
+					<div style="display: flex; align-items: center; gap: 10px;">
+                        <span style="font-weight: 600; font-size: 14px;">협력사:</span>
+                        <select id="analysis-partner-filter" class="input-modern" style="width: 120px; cursor: pointer;" onchange="renderVulnTable()"><option value="all">전체</option></select>
+                    </div>                  
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <span style="font-weight: 600; font-size: 14px;">취약점(CVE):</span>
+                        <!-- select 대신 input + datalist 조합 사용 -->
+                        <input type="text" id="analysis-cve-filter" list="cve-filter-list" class="input-modern" style="width: 180px;" placeholder="전체 (검색어 입력)" oninput="renderVulnTable()">
+                        <datalist id="cve-filter-list"></datalist>
+                    </div>
+					<div style="display: flex; align-items: center; gap: 10px;">
+                        <span style="font-weight: 600; font-size: 14px;">CVSS:</span>
+                        <select id="analysis-cvss-filter" class="input-modern" style="width: 120px; cursor: pointer;" onchange="renderVulnTable()"><option value="all">전체</option></select>
+                    </div>
+                </div>
+                
+                <div class="vuln-summary-grid">
+                    <div class="v-card active" data-filter="all" onclick="filterVuln('all', this)"><div class="v-card-info"><h4>전체 점검 대상</h4><div class="num" id="stat-total">0</div></div><div class="v-card-icon" style="background: #e2e8f0; color: #475569;"><i class="fas fa-server"></i></div></div>
+                    <div class="v-card" data-filter="unresolved" style="border-color: #fde047;" onclick="filterVuln('unresolved', this)"><div class="v-card-info"><h4>미조치 (취약)</h4><div class="num" id="stat-unresolved" style="color: #ca8a04;">0</div></div><div class="v-card-icon" style="background: #fef08a; color: #a16207;"><i class="fas fa-exclamation-triangle"></i></div></div>
+                    <div class="v-card" data-filter="resolved" style="border-color: #bbf7d0;" onclick="filterVuln('resolved', this)"><div class="v-card-info"><h4>조치 완료 / 예외</h4><div class="num" id="stat-resolved" style="color: #16a34a;">0</div></div><div class="v-card-icon" style="background: #dcfce7; color: #15803d;"><i class="fas fa-check"></i></div></div>
+                </div>
+                
+                <div id="print-area">
+                    <div class="print-header"><h1>보안 취약점 조치 분석 현황</h1><p id="print-subtitle">데이터를 분석 중입니다...</p></div>
+                    <div class="data-table-wrapper">
+                        <table class="data-table" id="vuln-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 40px; text-align: center;">No</th>
+                                    <th style="width: 10%; text-align: center;">페이지명</th>
+                                    <th style="width: 12%;">정보보호시스템</th>
+                                    <th style="width: 12%;">세부내역</th>
+                                    <th style="width: 10%;">협력사</th>
+                                    <th style="width: 10%;">엔지니어</th>
+                                    <th style="width: 10%;">OS</th>
+                                    <th style="width: 18%;">취약점 (CVE) 내역</th>
+                                    <th style="width: 8%; text-align: center;">상태</th>
+                                    <th style="width: 10%; text-align: center;">조치(예정)일</th>
+                                </tr>
+                            </thead>
+                            <tbody id="vuln-tbody">
+                                <tr><td colspan="10" style="text-align: center; color: var(--text-muted); padding: 30px;">취약점 작성 메뉴의 데이터를 분석합니다.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+      
+
+<!-- ▼▼▼ 2. 취약점 요약 탭 화면 추가 ▼▼▼ -->
+		<div id="tab-vuln-summary" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-table"></i> 취약점 요약</h1>
+                <div style="display: flex; gap: 10px;">
+                    <!-- 엑셀 결과 저장 버튼 추가 -->
+                    <button class="btn btn-accent" onclick="exportVulnSummaryExcel()"><i class="fas fa-file-excel"></i> 엑셀 결과 저장</button>
+					<!-- ▼▼▼ 출력 함수 변경 ▼▼▼ -->
+                    <button class="btn btn-secondary" onclick="printVulnSummary()"><i class="fas fa-print"></i> 출력</button>
+                    <button class="btn btn-primary" onclick="printSolutionSummary()"><i class="fas fa-print"></i> 솔루션출력</button>
+                </div>
+            </div>
+            <div class="paper-sheet">
+				<div class="search-bar" style="background: #f8fafc; padding: 16px; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 15px; align-items: center;">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <span style="font-weight: 600; font-size: 14px;">월 선택:</span>
+                        <select id="summary-page-selector" class="input-modern" style="width: 250px; cursor: pointer;" onchange="loadVulnSummaryData()"></select>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                        <button type="button" id="btn-summary-unresolved" class="btn btn-accent" style="height: 40px;" onclick="toggleVulnSummaryStatus('미조치')">
+                            <i class="fas fa-exclamation-triangle"></i> 미조치
+                        </button>
+                        <button type="button" id="btn-summary-resolved" class="btn btn-secondary" style="height: 40px;" onclick="toggleVulnSummaryStatus('조치완료')">
+                            <i class="fas fa-check"></i> 조치완료
+                        </button>
+						<button type="button" id="btn-summary-solution" class="btn btn-primary" style="height: 40px;" onclick="openSolutionSummaryModal()">
+                            <i class="fas fa-server"></i> 솔루션 요약
+                        </button>                      
+                    </div>
+                    <div style="display: flex; align-items: center; margin-left: auto;">
+                        <span id="summary-info-text" style="font-size: 13px; color: var(--text-sub);"><i class="fas fa-info-circle"></i> 미조치 건 및 조치예정일이 표시됩니다.</span>
+                    </div>
+                </div>
+                
+                <div id="print-area-summary">
+                    <div class="print-header"><h1 id="print-title-summary">보안 취약점 미조치 요약</h1><p id="print-subtitle-summary">데이터를 분석 중입니다...</p></div>
+                    
+                    <div class="top-scrollbar-wrapper no-print" id="vuln-summary-top-scroll" style="overflow-x: auto; width: 100%; margin-bottom: 5px;">
+                        <div id="vuln-summary-top-scroll-content" style="height: 1px;"></div>
+                    </div>
+                    
+                    <div class="data-table-wrapper" id="vuln-summary-table-wrapper" style="overflow-x: auto; max-height: calc(100vh - 250px);">
+                        <table class="data-table" id="vuln-summary-table">
+                            <thead id="vuln-summary-thead">
+                                <tr>
+                                    <th style="width: 50px; min-width: 50px;">번호</th>
+                                    <th style="width: 150px; min-width: 150px;">정보보호시스템</th>
+                                    <th style="width: 150px; min-width: 150px;">세부내역</th>
+                                    <!-- 동적 CVE 컬럼이 여기에 추가됨 -->
+                                </tr>
+                            </thead>
+                            <tbody id="vuln-summary-tbody">
+                                <tr><td colspan="3" style="text-align: center; color: var(--text-muted); padding: 30px;">조회할 월(페이지)을 선택하세요.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>      
+
+		<!-- 취약점 집계 탭 -->
+		<div id="tab-vuln-aggregate" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-chart-bar"></i> 취약점 집계</h1>
+                <div style="display: flex; gap: 10px;">
+                    <button class="btn btn-accent" onclick="exportVulnAggregateExcel()"><i class="fas fa-file-excel"></i> 엑셀 저장</button>
+                    <button class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> 출력</button>
+                    <button class="btn btn-primary" onclick="printVulnAggregateSummary()"><i class="fas fa-print"></i> 요약 출력</button>
+                </div>
+            </div>
+            <div class="paper-sheet">
+				<div class="search-bar no-print" style="background: #f8fafc; padding: 16px; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 15px; justify-content: space-between; align-items: center;">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 15px;">
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <span style="font-weight: 600; font-size: 14px;">정보보호시스템 선택:</span>
+                            <select id="aggregate-system-filter" class="input-modern" style="width: 220px; cursor: pointer;" onchange="onAggregateSystemFilterChange()">
+                                <option value="all">전체 시스템</option>
+                            </select>
+                        </div>
+						<div style="display: flex; align-items: center; gap: 10px;">
+                            <span style="font-weight: 600; font-size: 14px;">세부내역:</span>
+                            <select id="aggregate-detail-filter" class="input-modern" style="width: 200px; cursor: pointer;" onchange="renderVulnAggregateTable()">
+                                <option value="all">전체 세부내역</option>
+                            </select>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <span style="font-weight: 600; font-size: 14px;">게시번호:</span>
+                            <input type="text" id="aggregate-postno-filter" class="input-modern" style="width: 130px;" placeholder="게시번호 검색" oninput="renderVulnAggregateTable()">
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <span style="font-weight: 600; font-size: 14px;">상태:</span>
+                            <select id="aggregate-status-filter" class="input-modern" style="width: 150px; cursor: pointer;" onchange="renderVulnAggregateTable()">
+                                <option value="all">전체 상태</option>
+                            </select>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <span style="font-weight: 600; font-size: 14px;">게시날짜:</span>
+                            <input type="date" id="aggregate-date-start" class="input-modern" style="width: 150px; cursor: pointer;" onchange="renderVulnAggregateTable()">
+                            <span style="color: var(--text-sub); font-weight: 600;">~</span>
+                            <input type="date" id="aggregate-date-end" class="input-modern" style="width: 150px; cursor: pointer;" onchange="renderVulnAggregateTable()">
+                            <button class="btn btn-secondary" style="height: 40px; padding: 0 12px;" onclick="resetVulnAggregateDateFilter()" title="날짜 필터 초기화"><i class="fas fa-times"></i></button>
+                        </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-sub);">
+                        <span>조회 건수: <strong id="aggregate-count" style="color: var(--accent);">0</strong>건</span>
+                    </div>
+                </div>
+
+                <div id="print-area-aggregate">
+                    <div class="print-header">
+                        <h1>보안 취약점 집계 현황</h1>
+                        <p id="print-subtitle-aggregate">전체 시스템 취약점 집계</p>
+                    </div>
+                    <div class="data-table-wrapper">
+                      <table class="data-table" id="vuln-aggregate-table">
+                          <thead>
+                              <tr>
+                                  <th style="width: 12%; min-width: 120px;">정보보호시스템</th>
+                                  <th style="width: 12%; min-width: 120px;">세부내역</th>
+                                  <th style="width: 9%; min-width: 90px;">페이지</th>
+                                  <th style="width: 9%; min-width: 100px;">게시날짜</th>
+                                  <th style="width: 7%; min-width: 80px;">게시번호</th>
+                                  <th style="width: 22%; min-width: 220px;">취약점 게시명</th>
+                                  <th style="width: 13%; min-width: 140px;">취약점 ID</th>
+                                  <th style="width: 8%; min-width: 90px;">상태</th>
+                                  <th style="width: 8%; min-width: 100px;">조치일</th>
+                              </tr>
+                          </thead>
+                          <tbody id="vuln-aggregate-tbody">
+                              <tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 30px;">집계할 데이터가 없습니다.</td></tr>
+                          </tbody>
+                      </table>
+                    </div>
+                </div>
+            </div>
+        </div>      
+
+
+    </main>
+</div>
+
+<!-- CVE 리스트 조회 모달 -->
+<div class="modal-overlay" id="cve-list-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-list"></i> 등록된 취약점(CVE) 목록</h3>
+            <div class="modal-close" onclick="closeCveListModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body" style="max-height: 400px; overflow-y: auto;">
+            <ul id="cve-list-content" style="list-style: none; padding: 0; margin: 0;">
+                <!-- CVE 리스트가 여기에 동적으로 추가됩니다 -->
+            </ul>
+        </div>
+		<div class="modal-footer">
+            <button class="btn btn-accent" onclick="exportCveListExcel()"><i class="fas fa-file-excel"></i> 엑셀 다운로드</button>
+            <button class="btn btn-secondary" onclick="closeCveListModal()">닫기</button>
+        </div>
+    </div>
+</div>
+  
+<!-- 취약점 작성 새 페이지 모달 -->
+<div class="modal-overlay" id="vuln-page-create-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-plus"></i> 새 취약점 페이지 생성</h3>
+            <div class="modal-close" onclick="closeVulnPageCreateModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>새 페이지 이름</label>
+                <input type="text" id="new-vuln-page-name" placeholder="페이지명을 입력하세요">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeVulnPageCreateModal()">취소</button>
+            <button class="btn btn-primary" onclick="confirmAddNewVulnPage()"><i class="fas fa-save"></i> 생성</button>
+        </div>
+    </div>
+</div>
+
+<!-- 일정관리 시트 정리 모달 -->
+
+<!-- 취약점 작성 페이지 정리 모달 -->
+<div class="modal-overlay" id="vuln-page-manager-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-layer-group"></i> 취약점 페이지 정리</h3>
+            <div class="modal-close" onclick="closeVulnPageManagerModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>관리할 페이지 선택</label>
+                <select id="manage-vuln-page-selector" onchange="document.getElementById('manage-vuln-page-name').value = this.value;"></select>
+            </div>
+            <div class="form-group">
+                <label>페이지 이름 변경</label>
+                <input type="text" id="manage-vuln-page-name" placeholder="새로운 페이지명 입력">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-danger" onclick="deleteSelectedVulnPage()" style="margin-right:auto;"><i class="fas fa-trash"></i> 삭제</button>
+            <button class="btn btn-secondary" onclick="closeVulnPageManagerModal()">취소</button>
+            <button class="btn btn-primary" onclick="renameSelectedVulnPage()"><i class="fas fa-save"></i> 명칭 수정</button>
+        </div>
+    </div>
+</div>
+
+<!-- 취약점 작성 페이지 선택(표시 필터) 모달 -->
+<div class="modal-overlay" id="vuln-page-filter-modal">
+    <div class="modal-content" style="width: 460px; max-width: 92vw;">
+        <div class="modal-header">
+            <h3><i class="fas fa-table"></i> 작업 페이지 선택</h3>
+            <div class="modal-close" onclick="closeVulnPageFilterModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body" style="max-height: 60vh; overflow-y: auto;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                <span style="font-size: 13px; color: var(--text-sub);">작업 페이지 선택 목록에 표시할 페이지를 선택하세요.</span>
+                <div style="display: flex; gap: 6px;">
+                    <button type="button" class="btn btn-secondary" style="height: 28px; padding: 0 10px; font-size: 12px;" onclick="toggleAllVulnPageFilter(true)">전체 선택</button>
+                    <button type="button" class="btn btn-secondary" style="height: 28px; padding: 0 10px; font-size: 12px;" onclick="toggleAllVulnPageFilter(false)">전체 해제</button>
+                </div>
+            </div>
+            <div id="vuln-page-filter-list" style="border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 280px; overflow-y: auto; background: #f8fafc;"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeVulnPageFilterModal()">취소</button>
+            <button class="btn btn-primary" onclick="confirmVulnPageFilter()"><i class="fas fa-check"></i> 적용</button>
+        </div>
+    </div>
+</div>  
+  
+<!-- 월별 관리 사항 모달 -->
+
+<!-- 취약점 요약 - 솔루션 요약 모달 -->
+<div class="modal-overlay" id="solution-summary-modal">
+    <div class="modal-content" style="width: 520px; max-width: 92vw;">
+        <div class="modal-header">
+            <h3><i class="fas fa-server"></i> 솔루션 요약</h3>
+            <div class="modal-close" onclick="closeSolutionSummaryModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; font-size: 13px;">
+                <span style="color: var(--text-sub); font-weight: 600;">조회 조건:</span>
+                <span id="sol-summary-month" class="badge badge-blue">-</span>
+                <span id="sol-summary-status" class="badge badge-yellow">-</span>
+            </div>
+
+            <div class="form-group">
+                <label for="sol-summary-select">솔루션 선택 (정보보호시스템 / 세부내역)</label>
+                <select id="sol-summary-select" onchange="renderSolutionSummaryDetail()"></select>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 0;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                    <label style="margin-bottom: 0;">해당 게시번호 <span id="sol-summary-count" style="color: var(--accent); font-weight: 700;"></span></label>
+                    <button type="button" class="btn btn-secondary" style="height: 28px; padding: 0 10px; font-size: 12px;" onclick="copySolutionSummaryNos()">
+                        <i class="fas fa-copy"></i> 번호 복사
+                    </button>
+                </div>
+                <div id="sol-summary-result" style="min-height: 72px; max-height: 220px; overflow-y: auto; padding: 14px; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; font-size: 15px; font-weight: 700; color: var(--text-main); line-height: 1.7; word-break: break-all;">
+                    솔루션을 선택하세요.
+                </div>
+                <div id="sol-summary-unmatched" style="margin-top: 8px; font-size: 12px; color: var(--text-sub); display: none;"></div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="closeSolutionSummaryModal()">닫기</button>
+        </div>
+    </div>
+</div>
+  
+
+<div id="toast"><i class="fas fa-check-circle"></i> <span id="toast-msg"></span></div>
+
+<script src="js/common.js"></script>
+<script src="js/cve-manage.js"></script>
+<script src="js/cve-create.js"></script>
+<script src="js/cve-analysis.js"></script>
+<script src="js/cve-summary.js"></script>
+<script src="js/cve-aggregate.js"></script>
+<script src="js/cve-app.js"></script>
+</body>
+</html>

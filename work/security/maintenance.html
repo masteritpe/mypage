@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>보안유지보수 - 유지보수</title>
+
+<!-- 외부 라이브러리 및 폰트 (폴백 처리 적용) -->
+<script>
+    function handleCssFallback(linkEl, localPath, failClass) {
+        if (!linkEl.dataset.fallback) {
+            linkEl.dataset.fallback = "true";
+            linkEl.href = localPath;
+        } else {
+            if (failClass) document.documentElement.classList.add(failClass);
+        }
+    }
+</script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" onerror="handleCssFallback(this, '../nexus/all.min.css', 'icons-failed')">
+<link href="https://cdn.jsdelivr.net/gh/sunn-us/SUIT/fonts/static/woff2/SUIT.css" rel="stylesheet" onerror="handleCssFallback(this, '../nexus/SUIT.css', null)">
+<link rel="stylesheet" href="css/common.css">
+</head>
+<body>
+
+<div id="offline-banner">현재 기기가 오프라인 상태입니다. 모든 데이터는 안전하게 저장되며 로컬 오프라인 모드가 적용됩니다.</div>
+<datalist id="time-list"><option value="10시"></option><option value="14시"></option><option value="16시"></option></datalist>
+<datalist id="month-list"><option value="매월"></option><option value="격월(홀수달)"></option><option value="격월(짝수달)"></option><option value="분기(3,6,9,12)"></option><option value="반기(6,12)"></option><option value="연1회(12월)"></option></datalist>
+<datalist id="category-list"><option value="개선 사항"></option><option value="기능 개선"></option><option value="기능 이슈(관리 서버)"></option><option value="기능 이슈(관리서버)"></option><option value="기타"></option><option value="취약점 조치"></option></datalist>
+<datalist id="mail-category-list"><option value="취약점 점검 요청"></option><option value="자료 요청"></option><option value="정기점검 안내"></option><option value="패치 작업 안내"></option><option value="이슈 협조 요청"></option><option value="기타"></option></datalist>
+
+<header>
+    <div style="display:flex; align-items:center; gap: 15px;">
+        <button class="btn btn-secondary" onclick="toggleSidebar()" style="padding: 0 12px; height: 36px; border: none; font-size: 16px;" title="메뉴 토글">
+            <i class="fas fa-bars"></i>
+        </button>
+        <div class="brand"><i class="fas fa-shield-halved"></i> 보안유지보수</div>
+        <nav class="page-nav" aria-label="페이지 전환">
+            <button type="button" class="page-nav-item active" onclick="navigateToPage('maintenance.html')"><i class="fas fa-wrench"></i> 유지보수</button>
+            <button type="button" class="page-nav-item" onclick="navigateToPage('cve.html')"><i class="fas fa-bug"></i> CVE</button>
+            <button type="button" class="page-nav-item" onclick="navigateToPage('cce.html')"><i class="fas fa-clipboard-check"></i> CCE</button>
+        </nav>
+    </div>
+    <div style="display:flex; gap:10px;">
+        <button class="btn btn-secondary" id="btn-lock" onclick="toggleLock()"><i class="fas fa-lock"></i> 입력 활성</button>
+        <button class="btn btn-secondary" onclick="exportDatabaseBackup()"><i class="fas fa-download"></i> 전체 백업 (JSON)</button>
+        <input type="file" id="inp-restore" accept=".json" style="display:none;" onchange="importDatabaseBackup(event)">
+        <button class="btn btn-secondary btn-edit-only" onclick="document.getElementById('inp-restore').click()"><i class="fas fa-upload"></i> 복원</button>
+        <button class="btn btn-primary btn-edit-only" onclick="forceSaveAll()"><i class="fas fa-save"></i> 저장</button>
+    </div>
+</header>
+
+<div class="workspace">
+    <aside class="sidebar">
+        <div class="sidebar-title">유지보수 메뉴</div>
+        <div class="nav-item active" data-target="tab-contacts"><i class="fas fa-address-book"></i> 연락처</div>
+        <div class="nav-item" data-target="tab-data-gather"><i class="fas fa-folder-open"></i> 자료 취합</div>
+        <div class="nav-item" data-target="tab-schedule"><i class="fas fa-calendar-alt"></i> 일정관리</div>
+        <div class="nav-item" data-target="tab-monthly-manage"><i class="fas fa-calendar-check"></i> 월별 관리 사항</div>
+        <div class="nav-item" data-target="tab-monthly-check"><i class="fas fa-check-square"></i> 월별 체크 사항</div>
+        <div class="nav-item" data-target="tab-request"><i class="fas fa-tasks"></i> ShellCop 이슈 현황관리</div>
+        <div class="nav-item" data-target="tab-ssr"><i class="fas fa-list-check"></i> SSR 이슈관리</div>
+        <div class="nav-item" data-target="tab-mail-format"><i class="fas fa-envelope"></i> 메일 포맷</div>
+    </aside>
+
+    <main class="main-content">
+        <!-- 1. 연락처 탭 -->
+        <div id="tab-contacts" class="tab-pane active">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-address-book"></i> 연락처 (협력업체 / 담당자)</h1>
+                <div style="display: flex; gap: 10px;">
+                    <input type="file" id="excel-upload-contact" accept=".xlsx, .xls" style="display: none;">
+                    <button class="btn btn-secondary" onclick="downloadContactTemplate()"><i class="fas fa-download"></i> 양식 다운로드</button>
+                    <button class="btn btn-secondary btn-edit-only" onclick="document.getElementById('excel-upload-contact').click()"><i class="fas fa-upload"></i> 데이터 로드</button>
+                    <button class="btn btn-accent" onclick="exportContactExcel()"><i class="fas fa-file-excel"></i> 전체 엑셀 저장</button>
+                    <button class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+            
+            <div class="paper-sheet">
+                <div class="sub-tabs">
+                    <div class="sub-tab active" data-sub="sub-partner">협력업체 목록</div>
+                    <div class="sub-tab" data-sub="sub-manager">시스템별 담당자</div>
+                </div>
+
+                <div id="print-area-contact">
+                    <div class="print-header">
+                        <h1>보안유지보수 연락처 목록</h1><p id="print-subtitle-contact">협력업체 및 담당자 배정 현황</p>
+                    </div>
+
+                    <div id="sub-partner" class="sub-tab-content active">
+                        <div class="data-table-wrapper">
+                            <table class="data-table" id="contact-partner-table">
+                                <thead>
+                                    <tr>
+                                        <th rowspan="2" style="width: 5%; min-width: 50px;">번호</th>
+                                        <th rowspan="2" style="width: 15%; min-width: 150px;">세부내역</th>
+                                        <th rowspan="2" style="width: 12%; min-width: 120px;">협력사</th>
+                                        <th rowspan="2" style="width: 10%; min-width: 100px;">OS</th>
+                                        <th colspan="3" style="background:#e0f2fe;">엔지니어 (정)</th>
+                                        <th colspan="3" style="background:#fef08a;">엔지니어 (부)</th>
+                                        <th rowspan="2" style="width: 8%; min-width: 80px;">비고</th>
+                                        <th rowspan="2" style="width: 5%; min-width: 60px;" class="no-print">관리</th>
+                                    </tr>
+                                    <tr>
+                                        <th style="background:#e0f2fe; min-width: 90px;">이름</th>
+                                        <th style="background:#e0f2fe; min-width: 130px;">전화번호</th>
+                                        <th style="background:#e0f2fe; min-width: 180px;">E-MAIL</th>
+                                        <th style="background:#fef08a; min-width: 90px;">이름</th>
+                                        <th style="background:#fef08a; min-width: 130px;">전화번호</th>
+                                        <th style="background:#fef08a; min-width: 180px;">E-MAIL</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="contact-partner-tbody"></tbody>
+                            </table>
+                        </div>
+                        <div style="margin-top: 15px; text-align:right;" class="no-print btn-edit-only"><button class="btn btn-secondary" onclick="addContactPartnerRow()"><i class="fas fa-plus"></i> 새 행 추가</button></div>
+                    </div>
+
+                    <div id="sub-manager" class="sub-tab-content">
+                        <div class="data-table-wrapper">
+                            <table class="data-table" id="contact-manager-table">
+                                <thead>
+                                    <tr>
+                                        <th rowspan="2" style="width: 5%; min-width: 50px;">번호</th>
+                                        <th rowspan="2" style="width: 20%; min-width: 150px;">정보보호시스템</th>
+                                        <th rowspan="2" style="width: 20%; min-width: 150px;">세부내역</th>
+                                        <th rowspan="2" style="width: 15%; min-width: 120px;">협력사</th>
+                                        <th colspan="3" style="background:#dcfce7;">시스템 담당 배정</th>
+                                        <th rowspan="2" style="width: 5%; min-width: 60px;" class="no-print">관리</th>
+                                    </tr>
+                                    <tr>
+                                        <th style="background:#dcfce7; min-width: 110px;" id="th-manager-a">A사</th>
+                                        <th style="background:#dcfce7; min-width: 110px;" id="th-manager-b">B사</th>
+                                        <th style="background:#dcfce7; min-width: 110px;">엔지니어</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="contact-manager-tbody"></tbody>
+                            </table>
+                        </div>
+                        <div style="margin-top: 15px; text-align:right;" class="no-print btn-edit-only"><button class="btn btn-secondary" onclick="addContactManagerRow()"><i class="fas fa-plus"></i> 새 행 추가</button></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+
+		<!-- 3-1. 자료 취합 탭 -->
+        <div id="tab-data-gather" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-folder-open"></i> 자료 취합</h1>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    <input type="file" id="excel-upload-data-gather" accept=".xlsx, .xls" style="display: none;">
+                    <button class="btn btn-danger btn-edit-only" onclick="clearDataGatherPage()"><i class="fas fa-trash-alt"></i> 데이터 초기화</button>
+                    <button class="btn btn-secondary" onclick="downloadDataGatherTemplate()"><i class="fas fa-download"></i> 양식 다운로드</button>
+					<button class="btn btn-secondary btn-edit-only" onclick="openDataGatherColModal()" style="height: 40px;"><i class="fas fa-plus"></i> 항목 추가</button>                  
+                    <button class="btn btn-accent" onclick="exportDataGatherExcel(false)"><i class="fas fa-file-excel"></i> 엑셀 저장 (현재)</button>
+                    <button class="btn btn-primary" onclick="exportDataGatherExcel(true)"><i class="fas fa-file-excel"></i> 엑셀 저장 (전체)</button>
+                    <button class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+
+            <div class="paper-sheet">
+                <div class="search-bar no-print" style="background: #f8fafc; padding: 16px; border-radius: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                        <span style="font-weight: 600; font-size: 14px;">요청 건 선택:</span>
+                        <select id="data-gather-page-selector" class="input-modern" style="width: 220px; cursor: pointer;"></select>
+                        <button class="btn btn-primary btn-edit-only" onclick="openDataGatherCreateModal()" style="height: 40px;"><i class="fas fa-plus"></i> 새 요청 건</button>
+                        <button class="btn btn-secondary btn-edit-only" onclick="openDataGatherManagerModal()" style="height: 40px;"><i class="fas fa-layer-group"></i> 관리</button>
+
+                        <span style="font-weight: 600; font-size: 14px; margin-left: 8px;">시스템:</span>
+                        <select id="data-gather-system-filter" class="input-modern" style="width: 170px; cursor: pointer;" onchange="filterDataGatherTable()">
+                            <option value="ALL">전체 시스템</option>
+                        </select>
+                        <input type="text" id="data-gather-search" class="input-modern" style="width: 200px;" placeholder="세부내역, 협력사, 내용 검색" oninput="filterDataGatherTable()">
+                    </div>
+                    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                        <span style="font-size: 13px; color: var(--text-sub); margin-right: 4px;">취합 현황: <strong id="data-gather-progress" style="color: var(--accent);">0 / 0</strong></span>
+						<button class="btn btn-secondary btn-edit-only" onclick="openDataGatherColModal()" style="height: 40px;"><i class="fas fa-plus"></i> 항목 추가</button>                      
+                        <button class="btn btn-secondary btn-edit-only" onclick="loadSystemsFromContactsToGather()" style="height: 40px;" title="연락처(시스템별 담당자) 목록으로 기본 행 채우기"><i class="fas fa-address-book"></i> 시스템 불러오기</button>
+                        <button class="btn btn-secondary btn-edit-only" onclick="addDataGatherRow()" style="height: 40px;"><i class="fas fa-pen"></i> 행 추가</button>
+                        <button id="btn-toggle-gather-completed" class="btn btn-secondary" onclick="toggleDataGatherCompletedRows()" style="height: 40px;"><i class="fas fa-eye-slash"></i> 입력 완료 숨기기</button>
+                    </div>
+                </div>
+
+                <div id="print-area-data-gather">
+                    <div class="print-header">
+                        <h1>보안유지보수 자료 취합</h1>
+                        <p id="print-subtitle-data-gather">요청 자료 조사 및 취합 현황</p>
+                    </div>
+
+                    <div class="top-scrollbar-wrapper no-print" id="data-gather-top-scroll" style="overflow-x: auto; width: 100%; margin-bottom: 5px;">
+                        <div id="data-gather-top-scroll-content" style="height: 1px;"></div>
+                    </div>
+
+                    <div class="data-table-wrapper" id="data-gather-table-wrapper" style="overflow-x: auto;">
+                        <table class="data-table" id="data-gather-table">
+                            <thead id="data-gather-thead">
+                                <tr>
+                                    <th style="width: 55px; min-width: 55px;">번호</th>
+                                    <th style="width: 160px; min-width: 150px;">정보보호시스템</th>
+                                    <th style="width: 160px; min-width: 150px;">세부내역</th>
+                                    <th style="width: 110px; min-width: 100px;">협력사</th>
+                                    <th style="width: 100px; min-width: 90px;">엔지니어</th>
+                                    <th style="width: 60px; min-width: 60px;" class="no-print">관리</th>
+                                </tr>
+                            </thead>
+                            <tbody id="data-gather-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>      
+      
+      
+        <!-- 4. 일정관리 탭 -->
+		<div id="tab-schedule" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-calendar-alt"></i> 유지보수 일정관리</h1>
+                <div style="display: flex; gap: 10px;">
+                    <input type="file" id="excel-upload-schedule" accept=".xlsx, .xls" style="display: none;">
+                    <button class="btn btn-danger btn-edit-only" onclick="clearData('schedule')"><i class="fas fa-trash-alt"></i> 데이터 초기화</button>
+                    <button class="btn btn-secondary" onclick="downloadScheduleTemplate()"><i class="fas fa-download"></i> 양식 다운로드</button>
+                    <button class="btn btn-secondary btn-edit-only" onclick="document.getElementById('excel-upload-schedule').click()"><i class="fas fa-upload"></i> 데이터 로드</button>
+                    <button class="btn btn-accent" onclick="exportScheduleExcel(false)"><i class="fas fa-file-excel"></i> 엑셀 저장 (현재)</button>
+                    <button class="btn btn-primary" onclick="exportScheduleExcel(true)"><i class="fas fa-save"></i> 전체 엑셀 저장</button>
+                    <button class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+            
+            <div class="paper-sheet">
+                <div class="search-bar" style="background: #f8fafc; padding: 16px; border-radius: 8px;">
+                    <span style="font-weight: 600; font-size: 14px; margin-right: 10px;">작업 시트 선택:</span>
+                    <select id="schedule-sheet-selector" class="input-modern" style="width: 250px; cursor: pointer;"><option value="">새 일정을 작성하거나 엑셀을 로드하세요.</option></select>
+                    
+					<button class="btn btn-secondary btn-edit-only" onclick="addNewScheduleSheet()" style="height: 40px; margin-left: 5px;"><i class="fas fa-plus"></i> 새 시트 추가</button>
+                    <button class="btn btn-secondary btn-edit-only" onclick="openSheetManagerModal()" style="height: 40px; margin-left: 5px;"><i class="fas fa-layer-group"></i> 시트 정리</button>
+					<button class="btn btn-secondary btn-edit-only" onclick="openScheduleSystemImportModal()" style="height: 40px; margin-left: 5px;" title="연락처(시스템별 담당자) 목록으로 기본 행 채우기"><i class="fas fa-address-book"></i> 시스템 불러오기</button>                  
+                    <span id="schedule-file-name" style="display: none;"></span>
+                </div>
+                
+                <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 10px;"><i class="fas fa-info-circle"></i> 표의 셀을 클릭하여 직접 내용을 수정하거나, 하단의 버튼으로 행을 추가할 수 있습니다.</p>
+                
+                <div id="print-area-schedule">
+                    <div class="print-header"><h1>유지보수 점검 일정표</h1><p id="print-subtitle-schedule">보안 시스템 점검 상세 일정</p></div>
+                    <div class="data-table-wrapper">
+                        <table class="data-table" id="schedule-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 5%; text-align: center;">번호</th><th style="width: 15%;">정보보호시스템</th><th style="width: 15%;">세부내역</th>
+                                    <th style="width: 12%;">협력사</th><th style="width: 10%;">엔지니어</th><th style="width: 10%; text-align: center;">일정</th>
+                                    <th style="width: 8%; text-align: center;">시간</th><th style="width: 10%; text-align: center;">점검월</th><th style="width: 10%;">비고</th><th style="width: 5%; text-align: center;" class="no-print">관리</th>
+                                </tr>
+                            </thead>
+                            <tbody id="schedule-tbody"></tbody>
+                        </table>
+                    </div>
+                    
+                    <div style="margin-top: 15px; display: flex; justify-content: flex-end;" class="no-print btn-edit-only"><button class="btn btn-secondary" onclick="addScheduleRow()"><i class="fas fa-plus"></i> 새 행 추가</button></div>
+
+                    <div style="margin-top: 50px;" id="summary-section">
+                        <h3 style="font-size: 18px; margin-bottom: 12px; color: var(--primary); display: flex; align-items: center; gap: 8px;"><i class="fas fa-calendar-check"></i> 일자별 엔지니어 배정 현황 (자동 집계)</h3>
+                        <div class="data-table-wrapper">
+                            <table class="data-table" id="summary-table">
+                                <thead id="summary-thead"><tr><th style="width: 80px; text-align: center;">시간</th></tr></thead>
+                                <tbody id="summary-tbody"><tr><td colspan="2" style="text-align:center; color: var(--text-muted); padding: 20px;">상단 표에 일정을 입력하면 자동으로 집계됩니다.</td></tr></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 5. 월별 관리 사항 탭 -->
+        <div id="tab-monthly-manage" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-calendar-check"></i> 월별 관리 사항</h1>
+                <div style="display: flex; gap: 10px;">
+                    <input type="file" id="excel-upload-monthly" accept=".xlsx, .xls" style="display: none;">
+                    <button class="btn btn-danger btn-edit-only" onclick="clearMonthlyData()"><i class="fas fa-trash-alt"></i> 데이터 초기화</button>
+                    <button class="btn btn-secondary" onclick="downloadMonthlyTemplate()"><i class="fas fa-download"></i> 양식 다운로드</button>
+                    <button class="btn btn-secondary btn-edit-only" onclick="document.getElementById('excel-upload-monthly').click()"><i class="fas fa-upload"></i> 데이터 로드</button>
+                    <button class="btn btn-accent" onclick="exportMonthlyExcel()"><i class="fas fa-file-excel"></i> 엑셀 저장</button>
+                    <button class="btn btn-secondary" onclick="printMonthlyManage()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+            
+            <div class="paper-sheet">
+              <div class="search-bar no-print" style="background: #f8fafc; padding: 16px; border-radius: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                  <div style="display: flex; gap: 10px; align-items: center;">
+                      <span style="font-weight: 600; font-size: 14px;">정보보호시스템 조회:</span>
+                      <select id="monthly-system-filter" class="input-modern" style="width: 200px; cursor: pointer;" onchange="filterMonthlyTable()">
+                          <option value="ALL">전체 시스템 보기</option>
+                      </select>
+                      <span style="font-weight: 600; font-size: 14px; margin-left: 10px;">작업 페이지(월):</span>
+                      <select id="monthly-page-selector" class="input-modern" style="width: 150px; cursor: pointer;"></select>
+                      <button class="btn btn-secondary btn-edit-only" onclick="addNewMonthlyPage()" style="height: 40px;"><i class="fas fa-plus"></i> 새 페이지</button>
+                      <button class="btn btn-secondary btn-edit-only" onclick="openMonthlyPageManagerModal()" style="height: 40px;"><i class="fas fa-layer-group"></i> 관리</button>
+                  </div>
+                  <div style="display: flex; gap: 10px; align-items: center;">
+                      <span style="font-weight: 600; font-size: 13px; color: var(--text-sub);">월 내 패치/업그레이드 다수 발생 시 행을 추가하여 기록하세요.</span>
+                      <button class="btn btn-secondary btn-edit-only" onclick="addMonthlyRow()" style="height: 40px;"><i class="fas fa-plus"></i> 새 관리 이력 추가</button>
+                  </div>
+              </div>
+                
+				<div id="print-area-monthly">
+                    <div class="print-header">
+                        <h1>월별 관리 사항 이력</h1>
+                        <p id="print-subtitle-monthly">정보보호시스템 별 EOS 및 패치 관리 현황</p>
+                    </div>
+                    
+                    <!-- 추가된 상단 스크롤바 영역 -->
+                    <div class="top-scrollbar-wrapper no-print" id="monthly-top-scroll" style="overflow-x: auto; width: 100%; margin-bottom: 5px;">
+                        <div id="monthly-top-scroll-content" style="height: 1px;"></div>
+                    </div>
+                    
+                    <!-- id="monthly-table-wrapper" 속성 추가 -->
+                    <div class="data-table-wrapper" id="monthly-table-wrapper" style="overflow-x: auto;">
+                        <table class="data-table" id="monthly-table">
+                            <thead>
+                                <tr>
+                                    <th rowspan="2" style="min-width: 150px;">정보보호시스템</th>
+                                    <th rowspan="2" style="min-width: 100px;">점검월</th>
+                                    <th colspan="3" style="background:#e0f2fe;">기본정보</th>
+                                    <th colspan="9" style="background:#fef08a;">EOS/UPGRADE</th>
+                                    <th colspan="2" style="background:#dcfce7;">PATCH</th>
+                                    <th rowspan="2" style="min-width: 150px;">전달사항</th>
+                                    <th rowspan="2" style="width: 60px;" class="no-print">관리</th>
+                                </tr>
+                                <tr>
+                                    <th style="background:#e0f2fe; min-width: 120px;">세부내역</th>
+                                    <th style="background:#e0f2fe; min-width: 100px;">협력사</th>
+                                    <th style="background:#e0f2fe; min-width: 100px;">엔지니어</th>
+                                    
+                                    <th colspan="2" style="background:#fef08a; min-width: 160px;">OS</th>
+                                    <th style="background:#fef08a; min-width: 80px;">일정</th>
+                                    
+                                    <th colspan="2" style="background:#fef08a; min-width: 160px;">DB</th>
+                                    <th style="background:#fef08a; min-width: 80px;">일정</th>
+                                    
+                                    <th colspan="2" style="background:#fef08a; min-width: 160px;">미들웨어</th>
+                                    <th style="background:#fef08a; min-width: 80px;">일정</th>
+                                    
+                                    <th style="background:#dcfce7; min-width: 200px;">CVE-ID (내역)</th>
+                                    <th style="background:#dcfce7; min-width: 80px;">일정</th>
+                                </tr>
+                            </thead>
+                            <tbody id="monthly-tbody">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+		<!-- 5-1. 월별 체크 사항 탭 -->
+        <div id="tab-monthly-check" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-check-square"></i> 월별 체크 사항</h1>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    <input type="file" id="excel-upload-monthly-check" accept=".xlsx, .xls" style="display: none;">
+                    <button class="btn btn-danger btn-edit-only" onclick="clearMonthlyCheckData()"><i class="fas fa-trash-alt"></i> 데이터 초기화</button>
+                    <button class="btn btn-secondary" onclick="downloadMonthlyCheckTemplate()"><i class="fas fa-download"></i> 양식 다운로드</button>
+                    <button class="btn btn-secondary btn-edit-only" onclick="document.getElementById('excel-upload-monthly-check').click()"><i class="fas fa-upload"></i> 데이터 로드</button>
+                    <button class="btn btn-accent" onclick="exportMonthlyCheckExcel()"><i class="fas fa-file-excel"></i> 엑셀 저장</button>
+                    <button class="btn btn-secondary" onclick="printMonthlyCheck()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+
+            <div class="paper-sheet">
+                <div class="search-bar no-print" style="background: #f8fafc; padding: 16px; border-radius: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+					<div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                        <span style="font-weight: 600; font-size: 14px;">정보보호시스템 조회:</span>
+                        <select id="monthly-check-system-filter" class="input-modern" style="width: 190px; cursor: pointer;" onchange="onMonthlyCheckSystemFilterChange()">
+                            <option value="ALL">전체 시스템 보기</option>
+                        </select>
+                        <span style="font-weight: 600; font-size: 14px; margin-left: 4px;">세부내역:</span>
+                        <select id="monthly-check-detail-filter" class="input-modern" style="width: 170px; cursor: pointer;" onchange="filterMonthlyCheckTable()">
+                            <option value="ALL">전체 세부내역</option>
+                        </select>
+                        <span style="font-weight: 600; font-size: 14px; margin-left: 6px;">작업 페이지(월):</span>
+                        <select id="monthly-check-page-selector" class="input-modern" style="width: 150px; cursor: pointer;"></select>
+                        <button class="btn btn-secondary btn-edit-only" onclick="addNewMonthlyCheckPage()" style="height: 40px;"><i class="fas fa-plus"></i> 새 페이지</button>
+                        <button class="btn btn-secondary btn-edit-only" onclick="openMonthlyCheckPageManagerModal()" style="height: 40px;"><i class="fas fa-layer-group"></i> 관리</button>
+                    </div>
+                    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                        <span style="font-size: 13px; color: var(--text-sub); margin-right: 4px;">작성 현황: <strong id="monthly-check-progress" style="color: var(--accent);">0 / 0</strong></span>
+                        <button class="btn btn-secondary btn-edit-only" onclick="openMonthlyCheckColModal()" style="height: 40px;"><i class="fas fa-plus"></i> 항목 추가</button>
+                        <button class="btn btn-secondary btn-edit-only" onclick="loadBaseSystemsToMonthlyCheck()" style="height: 40px;" title="취약점 작성/자료 취합 기본 시스템 목록 불러오기"><i class="fas fa-sync-alt"></i> 시스템 불러오기</button>
+                        <button class="btn btn-secondary btn-edit-only" onclick="openMonthlyCheckPageImportModal()" style="height: 40px;" title="취약점 작성 페이지명 및 자료 취합 요청 건명을 체크 항목으로 불러오기"><i class="fas fa-folder-open"></i> 페이지 불러오기</button>
+                        <button class="btn btn-secondary btn-edit-only" onclick="addMonthlyCheckRow()" style="height: 40px;"><i class="fas fa-pen"></i> 행 추가</button>
+                        <button id="btn-toggle-monthly-completed" class="btn btn-secondary" onclick="toggleMonthlyCompletedRows()" style="height: 40px;"><i class="fas fa-eye-slash"></i> 입력 완료 숨기기</button>
+                        <button id="btn-monthly-check-view-cols" class="btn btn-secondary" onclick="openMonthlyCheckViewColsModal()" style="height: 40px;"><i class="fas fa-table"></i> 조회항목</button>
+                    </div>
+                </div>
+
+                <div id="print-area-monthly-check">
+                    <div class="print-header">
+                        <h1>월별 체크 사항 이력</h1>
+                        <p id="print-subtitle-monthly-check">정보보호시스템 별 월별 작성 여부 관리 현황</p>
+                    </div>
+
+                    <div class="top-scrollbar-wrapper no-print" id="monthly-check-top-scroll" style="overflow-x: auto; width: 100%; margin-bottom: 5px;">
+                        <div id="monthly-check-top-scroll-content" style="height: 1px;"></div>
+                    </div>
+
+                    <div class="data-table-wrapper" id="monthly-check-table-wrapper" style="overflow-x: auto;">
+                        <table class="data-table" id="monthly-check-table">
+                            <thead id="monthly-check-thead">
+                                <tr>
+                                    <th style="width: 55px; min-width: 55px;">번호</th>
+                                    <th style="width: 160px; min-width: 150px;">정보보호시스템</th>
+                                    <th style="width: 160px; min-width: 150px;">세부내역</th>
+                                    <th style="width: 110px; min-width: 100px;">협력사</th>
+                                    <th style="width: 100px; min-width: 90px;">엔지니어</th>
+                                    <th style="min-width: 160px;">전달사항</th>
+                                    <th style="width: 60px; min-width: 60px;" class="no-print">관리</th>
+                                </tr>
+                            </thead>
+                            <tbody id="monthly-check-tbody">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>     
+      
+        <!-- 6. 이슈 현황관리 탭 -->
+        <div id="tab-request" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-tasks"></i> ShellCop 이슈 현황관리</h1>
+                <div style="display: flex; gap: 10px;">
+                    <input type="file" id="excel-upload-request" accept=".xlsx, .xls" style="display: none;">
+                    <button class="btn btn-danger btn-edit-only" onclick="clearData('request')"><i class="fas fa-trash-alt"></i> 데이터 초기화</button>
+                    <button class="btn btn-secondary" onclick="downloadRequestTemplate()"><i class="fas fa-download"></i> 양식 다운로드</button>
+                    <button class="btn btn-secondary btn-edit-only" onclick="document.getElementById('excel-upload-request').click()"><i class="fas fa-upload"></i> 데이터 로드</button>
+                    <button class="btn btn-accent" onclick="exportRequestExcel()"><i class="fas fa-file-excel"></i> 엑셀 저장</button>
+                    <button class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+            <div class="paper-sheet">
+                <div class="no-print" style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin-bottom: 24px;">
+                    <div class="status-card active" style="background: #f8fafc; border: 1px solid var(--border); padding: 16px; border-radius: 8px; text-align: center;" onclick="filterRequest('all', this, 'request-tbody')">
+                        <div style="font-size: 14px; color: var(--text-sub); margin-bottom: 8px;">전체 요청</div>
+                        <div class="num" id="req-total" style="font-size: 24px; font-weight: 700; color: var(--primary);">0</div>
+                    </div>
+                    <div class="status-card" style="background: #e0f2fe; border: 1px solid #bae6fd; padding: 16px; border-radius: 8px; text-align: center;" onclick="filterRequest('검토중', this, 'request-tbody')">
+                        <div style="font-size: 14px; color: #0369a1; margin-bottom: 8px;">검토중</div>
+                        <div class="num" id="req-rev" style="font-size: 24px; font-weight: 700; color: #0284c7;">0</div>
+                    </div>
+                    <div class="status-card" style="background: #fef08a; border: 1px solid #fde047; padding: 16px; border-radius: 8px; text-align: center;" onclick="filterRequest('진행중', this, 'request-tbody')">
+                        <div style="font-size: 14px; color: #a16207; margin-bottom: 8px;">진행중</div>
+                        <div class="num" id="req-ing" style="font-size: 24px; font-weight: 700; color: #ca8a04;">0</div>
+                    </div>
+                    <div class="status-card" style="background: #fee2e2; border: 1px solid #fecaca; padding: 16px; border-radius: 8px; text-align: center;" onclick="filterRequest('확인필요', this, 'request-tbody')">
+                        <div style="font-size: 14px; color: #b91c1c; margin-bottom: 8px;">확인필요</div>
+                        <div class="num" id="req-chk" style="font-size: 24px; font-weight: 700; color: #dc2626;">0</div>
+                    </div>
+                    <div class="status-card" style="background: #dcfce7; border: 1px solid #bbf7d0; padding: 16px; border-radius: 8px; text-align: center;" onclick="filterRequest('완료', this, 'request-tbody')">
+                        <div style="font-size: 14px; color: #15803d; margin-bottom: 8px;">완료</div>
+                        <div class="num" id="req-done" style="font-size: 24px; font-weight: 700; color: #16a34a;">0</div>
+                    </div>
+                </div>
+                
+                <div id="print-area-request">
+                    <div class="print-header"><h1>ShellCop 이슈 현황 관리</h1><p>보안 시스템 요청 및 이슈 처리 현황</p></div>
+                    <div class="data-table-wrapper">
+                        <table class="data-table" id="request-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 40px; text-align: center;">번호</th>
+                                    <th style="width: 80px; text-align: center;">요청날짜</th>
+                                    <th style="width: 100px; text-align: center;">요청자</th>
+                                    <th style="width: 120px; text-align: center;">분류</th>
+                                    <th style="width: 250px; text-align: center;">이슈(요청사항)</th>
+                                    <th style="width: 100px; text-align: center;">완료 희망 일자</th>
+                                    <th style="width: 100px; text-align: center;">검토 확인</th>
+                                    <th style="width: 100px; text-align: center;">패치적용날짜</th>
+                                    <th style="width: 250px; text-align: center;">처리 진행 내용</th>
+                                    <th style="width: 100px; text-align: center;">진행상태</th>
+                                    <th style="width: 150px; text-align: center;">솔루션 개선필요사항</th>
+                                    <th style="width: 80px; text-align: center;">확인자</th>
+                                    <th style="width: 60px; text-align: center;" class="no-print">관리</th>
+                                </tr>
+                            </thead>
+                            <tbody id="request-tbody"></tbody>
+                        </table>
+                        <div style="margin-top: 15px; text-align:right;" class="no-print btn-edit-only"><button class="btn btn-secondary" onclick="addRequestRow()"><i class="fas fa-pen"></i> 요청 추가</button></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 7. SSR 이슈관리 탭 -->
+        <div id="tab-ssr" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-list-check"></i> SSR 이슈관리</h1>
+                <div style="display: flex; gap: 10px;">
+                    <input type="file" id="excel-upload-ssr" accept=".xlsx, .xls" style="display: none;">
+                    <button class="btn btn-danger btn-edit-only" onclick="clearData('ssr')"><i class="fas fa-trash-alt"></i> 데이터 초기화</button>
+                    <button class="btn btn-secondary" onclick="downloadSsrTemplate()"><i class="fas fa-download"></i> 양식 다운로드</button>
+                    <button class="btn btn-secondary btn-edit-only" onclick="document.getElementById('excel-upload-ssr').click()"><i class="fas fa-upload"></i> 데이터 로드</button>
+                    <button class="btn btn-accent" onclick="exportSsrExcel()"><i class="fas fa-file-excel"></i> 엑셀 저장</button>
+                    <button class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+            <div class="paper-sheet">
+				<div class="no-print" style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin-bottom: 24px;">
+                    <div class="status-card active" style="background: #f8fafc; border: 1px solid var(--border); padding: 16px; border-radius: 8px; text-align: center;" onclick="filterRequest('all', this, 'ssr-tbody')">
+                        <div style="font-size: 14px; color: var(--text-sub); margin-bottom: 8px;">전체 이슈</div>
+                        <div class="num" id="ssr-total" style="font-size: 24px; font-weight: 700; color: var(--primary);">0</div>
+                    </div>
+                    <div class="status-card" style="background: #fef08a; border: 1px solid #fde047; padding: 16px; border-radius: 8px; text-align: center;" onclick="filterRequest('연구소 확인중', this, 'ssr-tbody')">
+                        <div style="font-size: 14px; color: #a16207; margin-bottom: 8px;">연구소 확인중</div>
+                        <div class="num" id="ssr-research" style="font-size: 24px; font-weight: 700; color: #ca8a04;">0</div>
+                    </div>
+                    <div class="status-card" style="background: #fee2e2; border: 1px solid #fecaca; padding: 16px; border-radius: 8px; text-align: center;" onclick="filterRequest('패치필요', this, 'ssr-tbody')">
+                        <div style="font-size: 14px; color: #b91c1c; margin-bottom: 8px;">패치필요</div>
+                        <div class="num" id="ssr-patch-need" style="font-size: 24px; font-weight: 700; color: #dc2626;">0</div>
+                    </div>
+                    <div class="status-card" style="background: #e0f2fe; border: 1px solid #bae6fd; padding: 16px; border-radius: 8px; text-align: center;" onclick="filterRequest('패치예정', this, 'ssr-tbody')">
+                        <div style="font-size: 14px; color: #0369a1; margin-bottom: 8px;">패치예정</div>
+                        <div class="num" id="ssr-patch" style="font-size: 24px; font-weight: 700; color: #0284c7;">0</div>
+                    </div>
+                    <div class="status-card" style="background: #dcfce7; border: 1px solid #bbf7d0; padding: 16px; border-radius: 8px; text-align: center;" onclick="filterRequest('완료', this, 'ssr-tbody')">
+                        <div style="font-size: 14px; color: #15803d; margin-bottom: 8px;">완료</div>
+                        <div class="num" id="ssr-done" style="font-size: 24px; font-weight: 700; color: #16a34a;">0</div>
+                    </div>
+                </div>
+                
+                <div id="print-area-ssr">
+                    <div class="print-header"><h1>SSR 이슈 관리</h1><p>SSR 관련 상세 처리 현황</p></div>
+                    <div class="data-table-wrapper">
+                        <table class="data-table" id="ssr-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 50px; text-align: center;">No.</th>
+                                    <th style="width: 100px; text-align: center;">안건번호</th>
+                                    <th style="width: 120px; text-align: center;">상태</th>
+                                    <th style="width: 180px; text-align: center;">제목(요약)</th>
+                                    <th style="width: 300px; text-align: center;">상세내용</th>
+                                    <th style="width: 120px; text-align: center;">비고</th>
+                                    <th style="width: 100px; text-align: center;">확인자</th>
+                                    <th style="width: 250px; text-align: center;">현재 확인된 사항</th>
+                                    <th style="width: 200px; text-align: center;">조치예정일자</th>
+                                    <th style="width: 200px; text-align: center;">조치지연사유</th>
+                                    <th style="width: 60px; text-align: center;" class="no-print">관리</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ssr-tbody"></tbody>
+                        </table>
+                        <div style="margin-top: 15px; text-align:right;" class="no-print btn-edit-only"><button class="btn btn-secondary" onclick="addSsrRow()"><i class="fas fa-pen"></i> 항목 추가</button></div>
+                    </div>
+                </div>
+            </div>
+		</div>
+
+        <!-- 8. 메일 포맷 탭 -->
+        <div id="tab-mail-format" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-envelope"></i> 메일 포맷</h1>
+                <div style="display: flex; gap: 10px;">
+                    <input type="file" id="excel-upload-mail-format" accept=".xlsx, .xls" style="display: none;">
+                    <button class="btn btn-danger btn-edit-only" onclick="clearData('mail_format')"><i class="fas fa-trash-alt"></i> 데이터 초기화</button>
+                    <button class="btn btn-secondary" onclick="downloadMailFormatTemplate()"><i class="fas fa-download"></i> 양식 다운로드</button>
+                    <button class="btn btn-secondary btn-edit-only" onclick="document.getElementById('excel-upload-mail-format').click()"><i class="fas fa-upload"></i> 데이터 로드</button>
+                    <button class="btn btn-accent" onclick="exportMailFormatExcel()"><i class="fas fa-file-excel"></i> 엑셀 저장</button>
+                    <button class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+
+            <div class="paper-sheet">
+                <div class="search-bar no-print" style="background: #f8fafc; padding: 16px; border-radius: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                        <span style="font-weight: 600; font-size: 14px;">분류:</span>
+                        <select id="mail-format-category-filter" class="input-modern" style="width: 170px; cursor: pointer;" onchange="filterMailFormatTable()">
+                            <option value="all">전체 분류</option>
+                        </select>
+                        <span style="font-weight: 600; font-size: 14px; margin-left: 6px;">검색:</span>
+                        <input type="text" id="mail-format-search" class="input-modern" style="width: 300px;" placeholder="포맷명, 수신/참조, 메일 제목, 본문, 비고 검색" oninput="filterMailFormatTable()">
+                        <span style="font-size: 13px; color: var(--text-sub); margin-left: 6px;">조회 건수: <strong id="mail-format-count" style="color: var(--accent);">0</strong>건</span>
+                    </div>
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        <button class="btn btn-primary btn-edit-only" onclick="openMailFormatModal(null, true)"><i class="fas fa-plus"></i> 새 포맷 등록</button>
+                        <button class="btn btn-secondary btn-edit-only" onclick="addMailFormatRow()"><i class="fas fa-pen"></i> 행 추가</button>
+                    </div>
+                </div>
+
+                <div id="print-area-mail-format">
+                    <div class="print-header">
+                        <h1>보안유지보수 메일 포맷 목록</h1>
+                        <p id="print-subtitle-mail-format">취약점 점검 요청, 자료 요청 등 메일 발송 참조 양식</p>
+                    </div>
+                    <div class="data-table-wrapper">
+                        <table class="data-table" id="mail-format-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 55px; min-width: 50px; text-align: center;">번호</th>
+                                    <th style="width: 130px; min-width: 120px; text-align: center;">분류</th>
+                                    <th style="width: 180px; min-width: 150px; text-align: center;">포맷명</th>
+                                    <th style="width: 150px; min-width: 130px; text-align: center;">수신/참조</th>
+                                    <th style="width: 220px; min-width: 180px; text-align: center;">메일 제목</th>
+                                    <th style="width: 340px; min-width: 260px; text-align: center;">메일 본문</th>
+                                    <th style="width: 130px; min-width: 110px; text-align: center;">비고</th>
+                                    <th style="width: 85px; min-width: 80px; text-align: center;" class="mail-ref-col">참조</th>
+                                    <th style="width: 60px; min-width: 55px; text-align: center;" class="no-print">관리</th>
+                                </tr>
+                            </thead>
+                            <tbody id="mail-format-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+
+    </main>
+</div>
+
+<!-- 일정관리 시스템 불러오기 확인 모달 -->
+<div class="modal-overlay" id="schedule-system-import-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-address-book"></i> 시스템 불러오기</h3>
+            <div class="modal-close" onclick="closeScheduleSystemImportModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <p style="font-size: 14px; line-height: 1.6; color: var(--text-main);">
+                연락처(시스템별 담당자) 목록으로 현재 시트의 시스템 행을 채우시겠습니까?<br>
+                <span style="color: #dc2626; font-weight: 600;">(기존 입력 내용은 초기화됩니다.)</span>
+            </p>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeScheduleSystemImportModal()">취소</button>
+            <button class="btn btn-primary" onclick="confirmImportSystemsToSchedule()"><i class="fas fa-check"></i> 불러오기</button>
+        </div>
+    </div>
+</div>
+  
+<!-- 일정관리 새 시트 추가 모달 -->
+<div class="modal-overlay" id="sheet-create-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-plus"></i> 새 작업 시트 생성</h3>
+            <div class="modal-close" onclick="closeSheetCreateModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>새로운 일정 시트의 이름을 입력하세요</label>
+                <input type="text" id="new-sheet-name" placeholder="시트명을 입력하세요">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeSheetCreateModal()">취소</button>
+            <button class="btn btn-primary" onclick="confirmAddNewScheduleSheet()"><i class="fas fa-save"></i> 생성</button>
+        </div>
+    </div>
+</div>  
+  
+<!-- CVE 리스트 조회 모달 -->
+
+<!-- 일정관리 시트 정리 모달 -->
+<div class="modal-overlay" id="sheet-manager-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-layer-group"></i> 작업 시트 정리</h3>
+            <div class="modal-close" onclick="closeSheetManagerModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>관리할 시트 선택</label>
+                <select id="manage-sheet-selector" onchange="document.getElementById('manage-sheet-name').value = this.value;"></select>
+            </div>
+            <div class="form-group">
+                <label>시트 이름 변경</label>
+                <input type="text" id="manage-sheet-name" placeholder="새로운 시트명 입력">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-danger" onclick="deleteSelectedSheet()" style="margin-right:auto;"><i class="fas fa-trash"></i> 삭제</button>
+            <button class="btn btn-secondary" onclick="closeSheetManagerModal()">취소</button>
+            <button class="btn btn-primary" onclick="renameSelectedSheet()"><i class="fas fa-save"></i> 명칭 수정</button>
+        </div>
+    </div>
+</div>
+
+<!-- 취약점 작성 페이지 정리 모달 -->
+
+<!-- 월별 관리 사항 모달 -->
+<div class="modal-overlay" id="monthly-page-create-modal">
+    <div class="modal-content">
+        <div class="modal-header"><h3><i class="fas fa-plus"></i> 새 월별 관리 페이지</h3><div class="modal-close" onclick="closeMonthlyPageCreateModal()"><i class="fas fa-times"></i></div></div>
+        <div class="modal-body"><div class="form-group"><label>페이지명 (예: 2026년 10월)</label><input type="text" id="new-monthly-page-name"></div></div>
+        <div class="modal-footer"><button class="btn btn-secondary" onclick="closeMonthlyPageCreateModal()">취소</button><button class="btn btn-primary" onclick="confirmAddNewMonthlyPage()"><i class="fas fa-save"></i> 생성</button></div>
+    </div>
+</div>
+<div class="modal-overlay" id="monthly-page-manager-modal">
+    <div class="modal-content">
+        <div class="modal-header"><h3><i class="fas fa-layer-group"></i> 월별 관리 페이지 정리</h3><div class="modal-close" onclick="closeMonthlyPageManagerModal()"><i class="fas fa-times"></i></div></div>
+        <div class="modal-body">
+            <div class="form-group"><label>페이지 선택</label><select id="manage-monthly-page-selector" onchange="document.getElementById('manage-monthly-page-name').value = this.value;"></select></div>
+            <div class="form-group"><label>이름 변경</label><input type="text" id="manage-monthly-page-name"></div>
+        </div>
+        <div class="modal-footer"><button class="btn btn-danger" onclick="deleteSelectedMonthlyPage()" style="margin-right:auto;"><i class="fas fa-trash"></i> 삭제</button><button class="btn btn-secondary" onclick="closeMonthlyPageManagerModal()">취소</button><button class="btn btn-primary" onclick="renameSelectedMonthlyPage()"><i class="fas fa-save"></i> 변경</button></div>
+    </div>
+</div>
+
+<!-- 월별 체크 사항 모달 -->
+<div class="modal-overlay" id="monthly-check-page-create-modal">
+    <div class="modal-content">
+        <div class="modal-header"><h3><i class="fas fa-plus"></i> 새 월별 체크 페이지</h3><div class="modal-close" onclick="closeMonthlyCheckPageCreateModal()"><i class="fas fa-times"></i></div></div>
+        <div class="modal-body"><div class="form-group"><label>페이지명 (예: 2026년 10월)</label><input type="text" id="new-monthly-check-page-name"></div></div>
+        <div class="modal-footer"><button class="btn btn-secondary" onclick="closeMonthlyCheckPageCreateModal()">취소</button><button class="btn btn-primary" onclick="confirmAddNewMonthlyCheckPage()"><i class="fas fa-save"></i> 생성</button></div>
+    </div>
+</div>
+<div class="modal-overlay" id="monthly-check-page-manager-modal">
+    <div class="modal-content">
+        <div class="modal-header"><h3><i class="fas fa-layer-group"></i> 월별 체크 페이지 정리</h3><div class="modal-close" onclick="closeMonthlyCheckPageManagerModal()"><i class="fas fa-times"></i></div></div>
+        <div class="modal-body">
+            <div class="form-group"><label>페이지 선택</label><select id="manage-monthly-check-page-selector" onchange="document.getElementById('manage-monthly-check-page-name').value = this.value;"></select></div>
+            <div class="form-group"><label>이름 변경</label><input type="text" id="manage-monthly-check-page-name"></div>
+        </div>
+        <div class="modal-footer"><button class="btn btn-danger" onclick="deleteSelectedMonthlyCheckPage()" style="margin-right:auto;"><i class="fas fa-trash"></i> 삭제</button><button class="btn btn-secondary" onclick="closeMonthlyCheckPageManagerModal()">취소</button><button class="btn btn-primary" onclick="renameSelectedMonthlyCheckPage()"><i class="fas fa-save"></i> 변경</button></div>
+    </div>
+</div>
+
+<!-- 월별 체크 사항 항목 추가 모달 -->
+<div class="modal-overlay" id="monthly-check-col-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-plus"></i> 월별 체크 항목 추가</h3>
+            <div class="modal-close" onclick="closeMonthlyCheckColModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <div class="form-group" style="margin-bottom: 0;">
+                <label>추가할 항목명 (쉼표 , 로 여러 항목 동시 추가 가능)</label>
+                <input type="text" id="new-monthly-check-col-name" placeholder="예: 정기점검 보고서, 취약점 점검표" onkeydown="if(event.key === 'Enter') confirmAddMonthlyCheckColumn();">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeMonthlyCheckColModal()">취소</button>
+            <button class="btn btn-primary" onclick="confirmAddMonthlyCheckColumn()"><i class="fas fa-save"></i> 추가</button>
+        </div>
+    </div>
+</div>
+
+<!-- 월별 체크 사항 페이지 불러오기 모달 -->
+<div class="modal-overlay" id="monthly-check-page-import-modal">
+    <div class="modal-content" style="width: 520px; max-width: 92vw;">
+        <div class="modal-header">
+            <h3><i class="fas fa-folder-open"></i> 페이지 불러오기 (컬럼 추가)</h3>
+            <div class="modal-close" onclick="closeMonthlyCheckPageImportModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body" style="max-height: 60vh; overflow-y: auto;">
+            <p style="font-size: 13px; color: var(--text-sub); margin-bottom: 14px;">
+                선택한 페이지명 / 요청 건명이 월별 체크 사항의 체크 항목(컬럼)으로 추가됩니다.
+            </p>
+            <div class="form-group">
+                <label style="color: var(--primary); font-weight: 700;">취약점 작성 페이지 목록</label>
+                <div id="mc-import-vuln-list" style="border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 170px; overflow-y: auto; background: #f8fafc;"></div>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+                <label style="color: var(--primary); font-weight: 700;">자료 취합 요청 건 목록</label>
+                <div id="mc-import-gather-list" style="border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 170px; overflow-y: auto; background: #f8fafc;"></div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeMonthlyCheckPageImportModal()">취소</button>
+            <button class="btn btn-primary" onclick="confirmImportMonthlyCheckPages()"><i class="fas fa-check"></i> 선택 항목 추가</button>
+        </div>
+    </div>
+</div>  
+  
+<!-- 월별 체크 사항 조회항목 선택 모달 -->
+<div class="modal-overlay" id="monthly-check-view-cols-modal">
+    <div class="modal-content" style="width: 460px; max-width: 92vw;">
+        <div class="modal-header">
+            <h3><i class="fas fa-table"></i> 조회항목 선택</h3>
+            <div class="modal-close" onclick="closeMonthlyCheckViewColsModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body" style="max-height: 60vh; overflow-y: auto;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                <span style="font-size: 13px; color: var(--text-sub);">화면에 표시할 체크 항목을 선택하세요.</span>
+                <div style="display: flex; gap: 6px;">
+                    <button type="button" class="btn btn-secondary" style="height: 28px; padding: 0 10px; font-size: 12px;" onclick="toggleAllMonthlyCheckViewCols(true)">전체 선택</button>
+                    <button type="button" class="btn btn-secondary" style="height: 28px; padding: 0 10px; font-size: 12px;" onclick="toggleAllMonthlyCheckViewCols(false)">전체 해제</button>
+                </div>
+            </div>
+            <div id="mc-view-cols-list" style="border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 280px; overflow-y: auto; background: #f8fafc;"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeMonthlyCheckViewColsModal()">취소</button>
+            <button class="btn btn-primary" onclick="confirmMonthlyCheckViewCols()"><i class="fas fa-check"></i> 적용</button>
+        </div>
+    </div>
+</div>  
+  
+<!-- 메일 포맷 상세 보기 / 편집 / 복사 모달 -->
+<div class="modal-overlay" id="mail-format-modal">
+    <div class="modal-content mail-modal-content">
+        <div class="modal-header">
+            <h3 id="mail-format-modal-title"><i class="fas fa-envelope"></i> 메일 포맷 상세</h3>
+            <div class="modal-close" onclick="closeMailFormatModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div class="form-group">
+                    <label>분류</label>
+                    <input type="text" id="mf-modal-category" list="mail-category-list" placeholder="예: 취약점 점검 요청">
+                </div>
+                <div class="form-group">
+                    <label>포맷명</label>
+                    <input type="text" id="mf-modal-name" placeholder="예: 월간 취약점 점검 요청 메일">
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div class="form-group">
+                    <label>수신/참조</label>
+                    <input type="text" id="mf-modal-recipients" placeholder="예: 협력사 엔지니어(정/부), 담당자">
+                </div>
+                <div class="form-group">
+                    <label>비고</label>
+                    <input type="text" id="mf-modal-note" placeholder="발송 시 참고사항">
+                </div>
+            </div>
+            <div class="form-group">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                    <label style="margin-bottom: 0;">메일 제목</label>
+                    <button type="button" class="btn btn-secondary" style="height: 28px; padding: 0 10px; font-size: 12px;" onclick="copyMailField('subject')"><i class="fas fa-copy"></i> 제목 복사</button>
+                </div>
+                <input type="text" id="mf-modal-subject" placeholder="메일 제목을 입력하세요">
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                    <label style="margin-bottom: 0;">메일 본문</label>
+                    <button type="button" class="btn btn-secondary" style="height: 28px; padding: 0 10px; font-size: 12px;" onclick="copyMailField('body')"><i class="fas fa-copy"></i> 본문 복사</button>
+                </div>
+                <textarea id="mf-modal-body" placeholder="메일 본문 내용을 입력하세요"></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" style="margin-right: auto;" onclick="copyMailField('all')"><i class="fas fa-copy"></i> 제목+본문 복사</button>
+            <button type="button" class="btn btn-secondary" onclick="closeMailFormatModal()">닫기</button>
+            <button type="button" class="btn btn-primary" id="mf-modal-save-btn" onclick="saveMailFormatModal()"><i class="fas fa-save"></i> 저장</button>
+        </div>
+    </div>
+</div>
+
+<!-- 자료 취합 새 요청 건 생성 모달 -->
+<div class="modal-overlay" id="data-gather-create-modal">
+    <div class="modal-content" style="width: 500px; max-width: 92vw;">
+        <div class="modal-header">
+            <h3><i class="fas fa-plus"></i> 새 자료 취합 요청 건 생성</h3>
+            <div class="modal-close" onclick="closeDataGatherCreateModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>요청 건명 (페이지명)</label>
+                <input type="text" id="new-data-gather-name" placeholder="예: 2026-11 Java 버전 조사">
+            </div>
+            <div class="form-group">
+                <label>조사 항목 (쉼표 , 로 구분하여 입력)</label>
+                <input type="text" id="new-data-gather-cols" value="설치 여부(O, X), 현재 버전, 업데이트 계획" placeholder="예: 설치 여부(O, X), 현재 버전, 업데이트 계획">
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+                <label>기본 시스템 목록 초기화 방식</label>
+                <select id="new-data-gather-base-mode">
+                    <option value="contacts">연락처(시스템별 담당자) 목록 자동 불러오기 (없으면 기본 16종)</option>
+                    <option value="current">현재 보고 있는 페이지의 시스템 목록 복사</option>
+                    <option value="fixed">기본 16개 정보보호시스템 목록 사용</option>
+                    <option value="empty">빈 행 1개만 생성</option>
+                </select>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeDataGatherCreateModal()">취소</button>
+            <button class="btn btn-primary" onclick="confirmAddNewDataGatherPage()"><i class="fas fa-save"></i> 생성</button>
+        </div>
+    </div>
+</div>
+
+<!-- 자료 취합 요청 건 관리 모달 -->
+<div class="modal-overlay" id="data-gather-manager-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-layer-group"></i> 자료 취합 요청 건 관리</h3>
+            <div class="modal-close" onclick="closeDataGatherManagerModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>관리할 요청 건 선택</label>
+                <select id="manage-data-gather-selector" onchange="document.getElementById('manage-data-gather-name').value = this.value;"></select>
+            </div>
+            <div class="form-group">
+                <label>요청 건 이름 변경</label>
+                <input type="text" id="manage-data-gather-name" placeholder="새로운 요청 건명 입력">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-danger" onclick="deleteSelectedDataGatherPage()" style="margin-right:auto;"><i class="fas fa-trash"></i> 삭제</button>
+            <button class="btn btn-secondary" onclick="closeDataGatherManagerModal()">취소</button>
+            <button class="btn btn-primary" onclick="renameSelectedDataGatherPage()"><i class="fas fa-save"></i> 명칭 수정</button>
+        </div>
+    </div>
+</div>  
+
+<!-- 자료 취합 항목 추가 모달 -->
+<div class="modal-overlay" id="data-gather-col-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-plus"></i> 조사 항목 추가</h3>
+            <div class="modal-close" onclick="closeDataGatherColModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <div class="form-group" style="margin-bottom: 0;">
+                <label>추가할 항목명 (쉼표 , 로 여러 항목 동시 추가 가능)</label>
+                <input type="text" id="new-data-gather-col-name" placeholder="예: 설치 여부(O, X), 현재 버전, 비고" onkeydown="if(event.key === 'Enter') confirmAddDataGatherColumn();">
+            </div>
+        </div>
+		<div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeDataGatherColModal()">취소</button>
+            <button class="btn btn-primary" onclick="confirmAddDataGatherColumn()"><i class="fas fa-save"></i> 추가</button>
+        </div>
+    </div>
+</div>
+
+<!-- 취약점 요약 - 솔루션 요약 모달 -->
+
+<div id="toast"><i class="fas fa-check-circle"></i> <span id="toast-msg"></span></div>
+
+<script src="js/common.js"></script>
+<script src="js/maintenance-contacts.js"></script>
+<script src="js/maintenance-gather.js"></script>
+<script src="js/maintenance-schedule.js"></script>
+<script src="js/maintenance-monthly.js"></script>
+<script src="js/maintenance-issues.js"></script>
+<script src="js/maintenance-mail.js"></script>
+<script src="js/maintenance-app.js"></script>
+</body>
+</html>
