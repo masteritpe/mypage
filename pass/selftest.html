@@ -504,6 +504,13 @@
     .pb-stat-chip {
       padding: 2px 8px; border-radius: 6px; background: var(--bg-card);
       border: 1px solid var(--border); font-size: 11.5px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease; user-select: none;
+    }
+    .pb-stat-chip:hover {
+      border-color: var(--accent); color: var(--accent); background: var(--accent-soft);
+    }
+    .pb-stat-chip.active {
+      background: var(--accent); color: #fff; border-color: var(--accent);
     }
     .pb-filter-bar {
       display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px;
@@ -602,7 +609,7 @@
     
     <div class="divider"></div>
 
-    <button class="btn" id="btn-json-export" title="전체 백업 (PDF 포함)">
+    <button class="btn" id="btn-json-export" title="필터된 목록 백업 (PDF 포함)">
       <i class="fas fa-file-export"></i> 백업
     </button>
     <label class="btn" style="cursor:pointer;" title="JSON 복구">
@@ -1358,6 +1365,12 @@ async function initApp() {
       });
     });
 
+    // 필터링 값 읽기
+    const dFilter = pbDomainFilter.value;
+    const tFilter = pbTypeFilter.value;
+    const dupOnly = pbDupOnly.checked;
+    const q = pbSearchInput.value.trim().toLowerCase();
+
     // 통계 계산
     const totalCount = allRows.length;
     const dupUniqueCount = Object.values(titleCounts).filter(c => c > 1).length;
@@ -1367,7 +1380,10 @@ async function initApp() {
       if (domainCounts[r.domain] !== undefined) domainCounts[r.domain]++;
     });
 
-    const domainChips = DOMAINS.map(d => `<span class="pb-stat-chip">${d.id}영역: ${domainCounts[d.id]}</span>`).join("");
+    const domainChips = DOMAINS.map(d => {
+      const isActive = dFilter === d.id ? " active" : "";
+      return `<span class="pb-stat-chip${isActive}" data-domain-id="${d.id}" title="${d.label}">${d.id}영역: ${domainCounts[d.id]}</span>`;
+    }).join("");
     pbStatsBar.innerHTML = `
       <span>총 등록 문제 <b style="color:var(--text-main);">${totalCount}</b>건</span>
       <span>|</span>
@@ -1375,12 +1391,7 @@ async function initApp() {
       <span style="margin-left:auto; display:flex; flex-wrap:wrap; gap:4px;">${domainChips}</span>
     `;
 
-    // 필터링
-    const dFilter = pbDomainFilter.value;
-    const tFilter = pbTypeFilter.value;
-    const dupOnly = pbDupOnly.checked;
-    const q = pbSearchInput.value.trim().toLowerCase();
-
+    // 필터링 적용
     let filtered = allRows.filter(r => {
       if (dFilter === "NONE" && r.domain) return false;
       if (dFilter && dFilter !== "NONE" && r.domain !== dFilter) return false;
@@ -1437,6 +1448,13 @@ async function initApp() {
   pbTypeFilter.onchange = renderProblemBankModal;
   pbDupOnly.onchange = renderProblemBankModal;
   pbSearchInput.oninput = renderProblemBankModal;
+  pbStatsBar.onclick = e => {
+    const chip = e.target.closest(".pb-stat-chip[data-domain-id]");
+    if (!chip) return;
+    const targetId = chip.dataset.domainId;
+    pbDomainFilter.value = (pbDomainFilter.value === targetId) ? "" : targetId;
+    renderProblemBankModal();
+  };
 
   // --- PDF 등록 및 뷰어 ---
   function clearPdfPreviewUrl() {
@@ -1553,11 +1571,11 @@ async function initApp() {
     els.weekPill.className = completed >= 2 ? "pill ok" : (count > 0 ? "pill info" : "pill bad");
   }
 
-  function renderList() {
-    const { exams, typeFilter, search, editingId } = App.state;
+  function getFilteredExams() {
+    const { exams, typeFilter, search } = App.state;
     const q = search.trim().toLowerCase();
 
-    let filtered = exams.filter(ex => {
+    return exams.filter(ex => {
       if (typeFilter && ex.examType !== typeFilter) return false;
       if (q) {
         const probText = (ex.problems || []).map(p => p.title + " " + stripHtml(p.note)).join(" ");
@@ -1566,6 +1584,11 @@ async function initApp() {
       }
       return true;
     });
+  }
+
+  function renderList() {
+    const { editingId } = App.state;
+    let filtered = getFilteredExams();
 
     filtered.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.ts || "").localeCompare(a.ts || ""));
     document.getElementById("listCount").textContent = filtered.length;
@@ -1970,11 +1993,12 @@ async function initApp() {
     });
   };
 
-  // --- JSON 백업 / 복구 (PDF 포함) ---
+  // --- JSON 백업 / 복구 (PDF 포함, 좌측 필터 반영 / 업데이트·추가 복원) ---
   document.getElementById("btn-json-export").onclick = async () => {
-    if (!App.state.exams.length) return App.toast("백업할 데이터가 없습니다.");
-    App.toast("JSON 백업 생성 중 (PDF 포함)...");
-    const exportData = JSON.parse(JSON.stringify(App.state.exams));
+    const filteredExams = getFilteredExams();
+    if (!filteredExams.length) return App.toast("백업할 데이터가 없습니다.");
+    App.toast(`JSON 백업 생성 중 (${filteredExams.length}건, PDF 포함)...`);
+    const exportData = JSON.parse(JSON.stringify(filteredExams));
     for (const ex of exportData) {
       if (ex.pdfId) {
         const blob = await App.getPdfBlob(ex.pdfId);
@@ -1992,7 +2016,7 @@ async function initApp() {
     a.href = URL.createObjectURL(blob);
     a.download = `SelfTest_Exams_${App.todayStr()}.json`;
     a.click();
-    App.toast("JSON 백업 완료");
+    App.toast(`JSON 백업 완료 (${exportData.length}건)`);
   };
 
   document.getElementById("jsonFile").onchange = e => {
@@ -2003,21 +2027,68 @@ async function initApp() {
       try {
         const list = JSON.parse(ev.target.result);
         if (!Array.isArray(list)) throw new Error();
-        for (const ex of list) {
+
+        const existingExams = await App.getAllExams();
+        const existingMap = new Map(existingExams.map(item => [item.id, item]));
+        let updatedCount = 0;
+        let addedCount = 0;
+        let editingUpdated = false;
+
+        for (const rawEx of list) {
+          const ex = { ...rawEx };
+          const prev = ex.id ? existingMap.get(ex.id) : null;
+
+          if (!ex.id) {
+            ex.id = App.uid();
+          }
+
           if (ex.pdfBase64) {
+            if (prev?.pdfId) {
+              await App.deletePdfBlob(prev.pdfId);
+            }
             const parts = ex.pdfBase64.split(',');
             const bstr = atob(parts[1]);
             const u8 = new Uint8Array(bstr.length);
             for (let i = 0; i < bstr.length; i++) u8[i] = bstr.charCodeAt(i);
             ex.pdfId = await App.putPdfBlob(new Blob([u8], { type: 'application/pdf' }));
             delete ex.pdfBase64;
+          } else if (prev) {
+            if (!ex.pdfId && prev.pdfId) {
+              await App.deletePdfBlob(prev.pdfId);
+            }
+          } else if (ex.pdfId) {
+            const existingBlob = await App.getPdfBlob(ex.pdfId);
+            if (!existingBlob) {
+              ex.pdfId = "";
+              ex.pdfName = "";
+              ex.pdfSize = 0;
+              ex.pdfUploadedAt = "";
+            }
           }
+
           await App.putExam(ex);
+          existingMap.set(ex.id, ex);
+
+          if (prev) {
+            updatedCount++;
+            if (ex.id === App.state.editingId) editingUpdated = true;
+          } else {
+            addedCount++;
+          }
         }
+
         App.state.exams = await App.getAllExams();
-        renderList(); updateWeekPill();
-        App.toast(`${list.length}건 복구 완료`);
-      } catch (err) { App.toast("올바른 JSON 파일이 아닙니다."); }
+        if (editingUpdated && App.state.editingId) {
+          await loadExam(App.state.editingId);
+        } else {
+          renderList();
+        }
+        updateWeekPill();
+        App.toast(`복구 완료 (업데이트 ${updatedCount}건 · 추가 ${addedCount}건)`);
+      } catch (err) {
+        console.error(err);
+        App.toast("올바른 JSON 파일이 아닙니다.");
+      }
     };
     reader.readAsText(file);
     e.target.value = "";

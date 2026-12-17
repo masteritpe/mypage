@@ -253,6 +253,7 @@ window.MathJax = {
                     <option value="fiver">📘 5R</option>
                     <option value="drill">📝 Drill</option>
                     <option value="technote">📑 technote</option>
+                    <option value="selftest">✍️ selftest</option>
                     <option value="analysis">📊 분석노트</option>
                     <option value="chat">💬 Chat</option>
                     <option value="dump">🚛 Dump Study</option>                  
@@ -714,6 +715,7 @@ window.MathJax = {
         else if (type === 'fiver') handle5RImport(event);
         else if (type === 'drill') handleDrillImport(event);
         else if (type === 'technote') handleTechnoteImport(event);
+        else if (type === 'selftest') handleSelftestImport(event);
         else if (type === 'analysis') handleAnalysisImport(event);
         else if (type === 'chat') handleChatImport(event);
         else if (type === 'dump') handleDumpImport(event);      
@@ -1107,6 +1109,78 @@ window.MathJax = {
                 jsonArr = null;
             } catch (error) { 
                 alert("JSON 파일 파싱 중 오류가 발생했습니다."); 
+            }
+            e.target.result = null;
+            event.target.value = '';
+        };
+        reader.readAsText(file);
+    }
+
+    function handleSelftestImport(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        const fileNameWithoutExt = file.name.replace(/\.[^/.]+$/, "");
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+            try {
+                let parsed = JSON.parse(e.target.result);
+                let jsonArr = Array.isArray(parsed) ? parsed : [parsed];
+
+                const today = new Date().toISOString().split('T')[0];
+                const firstDate = (jsonArr.length === 1 && jsonArr[0].date) ? jsonArr[0].date : today;
+                document.getElementById('issueDate').value = firstDate;
+                document.getElementById('postTitle').value = fileNameWithoutExt;
+
+                setCategoryAndTag('selftest', 'selftest');
+                document.getElementById('articlesContainer').innerHTML = '';
+                articleCount = 0;
+
+                let addedCount = 0;
+                const isMultipleExams = jsonArr.length > 1;
+
+                for (let eIdx = 0; eIdx < jsonArr.length; eIdx++) {
+                    const exam = jsonArr[eIdx];
+                    const examDate = exam.date || '';
+                    const examPrefix = isMultipleExams && examDate ? `${examDate} | ` : '';
+                    const problems = Array.isArray(exam.problems) ? exam.problems : [];
+
+                    for (let pIdx = 0; pIdx < problems.length; pIdx++) {
+                        const prob = problems[pIdx];
+                        const typeLabel = prob.type ? prob.type : '문제';
+                        const noLabel = (prob.no !== undefined && prob.no !== null) ? ` ${prob.no}번` : ` ${pIdx + 1}번`;
+                        const domainLabel = prob.domain ? ` / 도메인 ${prob.domain}` : '';
+                        const probTitle = prob.title ? stripHtmlTags(prob.title).trim() : `문제 ${pIdx + 1}`;
+                        const title = `[${examPrefix}${typeLabel}${noLabel}${domainLabel}] ${probTitle}`;
+
+                        let rawNote = await processEmbeddedImages(prob.note || '', `ST_${eIdx + 1}_${pIdx + 1}`);
+                        let noteMd = convertHtmlToMd(rawNote).trim();
+
+                        addArticle({ title: title, content: noteMd, visualType: 'none' });
+                        addedCount++;
+                    }
+
+                    if (exam.reviewHtml) {
+                        let rawReview = await processEmbeddedImages(exam.reviewHtml, `ST_${eIdx + 1}_REV`);
+                        let reviewMd = convertHtmlToMd(rawReview).trim();
+                        let cleanReview = reviewMd.replace(/<br>/gi, '').replace(/\s+/g, '');
+                        if (cleanReview.length > 0) {
+                            const reviewTitle = examDate ? `[${examDate}] 총평 / 리뷰` : `총평 / 리뷰`;
+                            addArticle({ title: reviewTitle, content: reviewMd, visualType: 'none' });
+                            addedCount++;
+                        }
+                    }
+                }
+
+                if (addedCount === 0) {
+                    addArticle();
+                }
+
+                showToast("✅ selftest JSON 데이터를 성공적으로 불러왔습니다.");
+                jsonArr = null;
+                parsed = null;
+            } catch (error) {
+                alert("JSON 파일 파싱 중 오류가 발생했습니다. 포맷을 확인해주세요.");
             }
             e.target.result = null;
             event.target.value = '';
@@ -2198,12 +2272,12 @@ window.MathJax = {
             if (!str) return '';
             let formatted = convertArrows(str);
             return formatted.replace(/\$\$(.*?)\$\$/gs, (match) => 
-                        match.replace(/</g, "&lt;")
-                             .replace(/>/g, "&gt;")
+                        match.replace(/</g, "<")
+                             .replace(/>/g, ">")
                     )
                     .replace(/\$(.*?)\$/g, (match) => 
-                        match.replace(/</g, "&lt;")
-                             .replace(/>/g, "&gt;")
+                        match.replace(/</g, "<")
+                             .replace(/>/g, ">")
                     );
         };
         
@@ -2225,7 +2299,7 @@ window.MathJax = {
                 let desc = data.introText ? data.introText.substring(0, 100).replace(/\n/g, ' ').replace(/"/g, '\\"') : data.postTitle.replace(/"/g, '\\"');
                 header += `---\ntitle: "${data.postTitle.replace(/"/g, '\\"')}"\ndate: ${data.date}\ncategories: ${catStr}\ntags: ${tagsStrPlain}\ndescription: "${desc}"\n---\n\n`;
 			} else {
-                const mathJaxScript = `\n<script>\n    window.MathJax = {\n        tex: {\n            inlineMath: [['$', '$'], ['\\\\(', '\\\\)']],\n            displayMath: [['$$', '$$'], ['\\\\[', '\\\\]']],\n            processEscapes: true\n        }\n    };\n<\/script>\n<script id="MathJax-script" defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"><\/script>\n`;
+                const mathJaxScript = `\n<script>\n    window.MathJax = {\n        tex: {\n            inlineMath: [['$', '$'], ['\\\\(', '\\\\)']],\n            displayMath: [['$$', '$$'], ['\\\\[', '\\\\]']],\n            processEscapes: true\n        }\n    };\n<\/script>\n<script id="MathJax-script" defer src="[https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js](https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js)"><\/script>\n`;
                 header += `---\nlayout: post\ntitle: "${data.postTitle.replace(/"/g, '\\"')}"\ndate: ${data.date}\ncategories: ${data.category}\ntags: ${tagsStrPlain}\n---\n\n${mathJaxScript}\n\n`;
             }
         }
@@ -2426,7 +2500,7 @@ window.MathJax = {
     }
 
 	function escapeMathHtml(str) {
-        return str.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        return str.replace(/</g, "<").replace(/>/g, ">");
     }
 
     function handlePreviewMD() {
