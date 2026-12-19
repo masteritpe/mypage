@@ -537,7 +537,7 @@
     <div class="modal-card" style="width: 800px; height: 80vh;">
       <div class="modal-header">
         <div><i class="ph-fill ph-list-dashes" style="color:var(--primary)"></i> 전체 항목 리스트 <span id="modalListCount" style="font-size: 13px; color: var(--text-sub); font-weight: 500; margin-left: 8px;"></span></div>
-        <button style="border:none; background:none; cursor:pointer; font-size:20px;" onclick="closeAllListModal()">&times;</button>
+        <button style="border:none; background:none; cursor:pointer; font-size:20px;" onclick="closeAllListModal()">×</button>
       </div>
       <div class="modal-body" style="display: flex; flex-direction: column;">
         <div class="filter-grid" style="grid-template-columns: 1fr 1fr 1fr 1fr 1.5fr; margin-bottom: 12px; gap: 8px;">
@@ -571,7 +571,7 @@
 
   <div class="modal-overlay" id="settingsModal">
     <div class="modal-card">
-      <div class="modal-header">환경 설정<button style="border:none; background:none; cursor:pointer; font-size:20px;" onclick="closeSettingsModal()">&times;</button></div>
+      <div class="modal-header">환경 설정<button style="border:none; background:none; cursor:pointer; font-size:20px;" onclick="closeSettingsModal()">×</button></div>
       <div class="modal-body">
         <div class="setting-title"><i class="ph-fill ph-folder"></i> 도메인 설정</div>
         <div style="display: flex; gap: 8px; margin-bottom: 12px;">
@@ -592,7 +592,7 @@
 
   <div class="modal-overlay" id="analysisModal">
     <div class="modal-card" style="width: 550px;">
-      <div class="modal-header">데이터 분석<button style="border:none; background:none; cursor:pointer; font-size:20px;" onclick="closeAnalysisModal()">&times;</button></div>
+      <div class="modal-header">데이터 분석<button style="border:none; background:none; cursor:pointer; font-size:20px;" onclick="closeAnalysisModal()">×</button></div>
       <div class="modal-body">
         <div class="filter-grid" style="grid-template-columns: 1fr 1fr 1fr; margin-bottom: 12px;">
           <select id="analysisFilterRound" onchange="updateAnalysisChart()"><option value="">회차 전체</option></select>
@@ -608,7 +608,7 @@
 
   <div class="modal-overlay" id="shortcutModal">
     <div class="modal-card" style="width: 520px;">
-      <div class="modal-header">단축키 안내<button style="border:none; background:none; cursor:pointer; font-size:20px;" onclick="closeShortcutModal()">&times;</button></div>
+      <div class="modal-header">단축키 안내<button style="border:none; background:none; cursor:pointer; font-size:20px;" onclick="closeShortcutModal()">×</button></div>
       <div class="modal-body" style="font-size: 14px; line-height: 1.6;">
         <div class="setting-title"><i class="ph-fill ph-monitor"></i> 뷰 & 레이아웃 변경 (어디서나)</div>
         <ul style="padding-left: 20px; margin-bottom: 16px;">
@@ -660,7 +660,7 @@
     const $ = id => document.getElementById(id);
     
     const escapeHtml = str => String(str).replace(/[&<>"']/g, m=>({'&':'\x26amp;','<':'\x26lt;','>':'\x26gt;','"':'\x26quot;','\'':'\x26#39;'}[m]));
-    const unescapeHtml = str => String(str).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ');
+    const unescapeHtml = str => String(str).replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"').replace(/'/g, "'").replace(/ /g, ' ');
     
     const highlightText = (text, kw) => {
       if (!kw) return text;
@@ -670,6 +670,7 @@
     };
 
     let toastTimeout, db, allQuestions = [], currentFilteredQuestions = [], currentId = null, currentPdfBlob = null, currentPdfName = '', currentObjectUrl = null;
+    let isSaving = false;
     let currentZoom = 75, currentNav = 0;
     let currentLayoutMode = 'default';
 
@@ -930,12 +931,20 @@
     }
 
     function saveCurrent() {
+      if (isSaving) return;
+
       const txt = $('formQuestion').innerHTML.trim();
       const strategyTxt = $('formStrategy').innerHTML.trim();
       if(!txt) return showToast('문제 내용을 입력해 주세요.'); 
-      
+
+      isSaving = true;
+      const prevId = currentId;
+      const targetId = currentId || 'Q_' + Date.now();
+      currentId = targetId;
+
+      const existing = allQuestions.find(q => q.id === targetId);
       const item = { 
-        id: currentId || 'Q_'+Date.now(), 
+        id: targetId, 
         domain: $('formDomain').value,
         round: $('formRound').value.trim(),
         type: $('formType').value,
@@ -944,12 +953,25 @@
         strategyText: strategyTxt, 
         pdfBlob: currentPdfBlob, 
         pdfName: currentPdfName, 
-        ts: currentId ? allQuestions.find(q=>q.id===currentId).ts : Date.now() 
+        ts: existing ? existing.ts : Date.now() 
       };
-      db.transaction('questions', 'readwrite').objectStore('questions').put(item).onsuccess = () => { 
-        currentId = item.id; 
+
+      const tx = db.transaction('questions', 'readwrite');
+      const req = tx.objectStore('questions').put(item);
+
+      req.onsuccess = () => { 
+        isSaving = false;
         loadQuestions();
         showToast('저장 완료'); 
+      };
+      req.onerror = () => {
+        isSaving = false;
+        currentId = prevId;
+        showToast('저장 중 오류가 발생했습니다.');
+      };
+      tx.onabort = () => {
+        isSaving = false;
+        currentId = prevId;
       };
     }
 
@@ -1559,7 +1581,10 @@
         else if (codeStr === 'Digit0') { e.preventDefault(); exitFullscreen(); }
       }
       
-      if (isCtrl && !isAlt && !isShift && codeStr === 'KeyS') { e.preventDefault(); saveCurrent(); }
+      if (isCtrl && !isAlt && !isShift && codeStr === 'KeyS') {
+        e.preventDefault();
+        if (!e.repeat) saveCurrent();
+      }
       if (isCtrl && isAlt && !isShift && codeStr === 'KeyN') { e.preventDefault(); createNew(); }
 
       if (isCtrl && !isAlt && !isShift && (keyStr === 'h' || codeStr === 'KeyH')) { 

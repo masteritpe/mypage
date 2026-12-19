@@ -722,6 +722,7 @@
     };
 
     let toastTimeout, db, allQuestions = [], currentFilteredQuestions = [], currentId = null, currentPdfBlob = null, currentPdfName = '', currentObjectUrl = null;
+    let isSaving = false;
     let currentZoom = 75, currentNav = 0;
     
     let currentLayoutMode = 'default';
@@ -1002,15 +1003,23 @@
     }
 
     function saveCurrent() {
+      if (isSaving) return;
+
       const txt = $('formQuestion').innerHTML.trim();
       const strategyTxt = $('formStrategy').innerHTML.trim();
-      if(!txt) return showToast('문제 내용을 입력해 주세요.'); 
-      
+      if (!txt) return showToast('문제 내용을 입력해 주세요.');
+
+      isSaving = true;
+      const wasNew = !currentId;
+      const targetId = currentId || 'Q_' + Date.now();
+      currentId = targetId;
+
       const importanceEls = document.querySelectorAll('.form-importance:checked');
       const importanceArr = Array.from(importanceEls).map(el => el.value);
+      const existing = allQuestions.find(q => q.id === targetId);
 
-      const item = { 
-        id: currentId || 'Q_'+Date.now(), 
+      const item = {
+        id: targetId,
         importance: importanceArr,
         domain: $('formDomain').value,
         institution: $('formInstitution').value,
@@ -1019,16 +1028,32 @@
         round: $('formRound').value.trim(),
         type: $('formType').value,
         session: $('formSession').value,
-        questionText: txt, 
-        strategyText: strategyTxt, 
-        pdfBlob: currentPdfBlob, 
-        pdfName: currentPdfName, 
-        ts: currentId ? allQuestions.find(q=>q.id===currentId).ts : Date.now() 
+        questionText: txt,
+        strategyText: strategyTxt,
+        pdfBlob: currentPdfBlob,
+        pdfName: currentPdfName,
+        ts: existing ? existing.ts : Date.now()
       };
-      db.transaction('questions', 'readwrite').objectStore('questions').put(item).onsuccess = () => { 
-        currentId = item.id; 
+
+      const tx = db.transaction('questions', 'readwrite');
+      const req = tx.objectStore('questions').put(item);
+
+      req.onsuccess = () => {
+        isSaving = false;
+        $('btnDelete').style.display = 'inline-flex';
         loadQuestions();
-        showToast('저장 완료'); 
+        showToast('저장 완료');
+      };
+
+      req.onerror = () => {
+        isSaving = false;
+        if (wasNew) currentId = null;
+        showToast('저장 중 오류가 발생했습니다.');
+      };
+
+      tx.onabort = () => {
+        isSaving = false;
+        if (wasNew) currentId = null;
       };
     }
 
@@ -1605,7 +1630,7 @@
         else if (codeStr === 'Digit0') { e.preventDefault(); exitFullscreen(); }
       }
       
-      if (isCtrl && !isAlt && !isShift && codeStr === 'KeyS') { e.preventDefault(); saveCurrent(); }
+      if (isCtrl && !isAlt && !isShift && codeStr === 'KeyS') { e.preventDefault(); if (!e.repeat) saveCurrent(); }
       if (isCtrl && isAlt && !isShift && codeStr === 'KeyN') { e.preventDefault(); createNew(); }
 
       if (isCtrl && !isAlt && !isShift && (keyStr === 'h' || codeStr === 'KeyH')) { 
