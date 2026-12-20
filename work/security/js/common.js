@@ -283,13 +283,15 @@ function syncTopScrollWidth() {
         ['monthly-top-scroll-content', 'monthly-table'],
         ['monthly-check-top-scroll-content', 'monthly-check-table'],
         ['vuln-summary-top-scroll-content', 'vuln-summary-table'],
-        ['data-gather-top-scroll-content', 'data-gather-table']
+        ['data-gather-top-scroll-content', 'data-gather-table'],
+        ['cce-create-top-scroll-content', 'cce-create-table'],
+        ['cce-agg-top-scroll-content', 'cce-agg-table']
     ];
     pairs.forEach(([contentId, tableId]) => {
         const contentEl = document.getElementById(contentId);
         const tableEl = document.getElementById(tableId);
         if (tableEl && contentEl) {
-            contentEl.style.width = tableEl.offsetWidth + 'px';
+            contentEl.style.width = Math.max(tableEl.offsetWidth, tableEl.scrollWidth) + 'px';
         }
     });
 }

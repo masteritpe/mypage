@@ -1,0 +1,1710 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KPC 문제 엑셀 변환</title>
+
+  <!-- Pretendard 폰트 & Phosphor 아이콘 -->
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <!-- SheetJS (실제 .xlsx 파일 생성 및 읽기용) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+
+  <style>
+    :root {
+      --bg-body: #F9FAFB;
+      --bg-surface: #FFFFFF;
+      --border-light: #F3F4F6;
+      --border-base: #E5E7EB;
+      --border-dark: #D1D5DB;
+      --text-main: #111827;
+      --text-muted: #6B7280;
+      --primary: #111827;
+      --primary-hover: #374151;
+      --secondary: #FFFFFF;
+      --secondary-hover: #F9FAFB;
+      --selection-bg: #DBEAFE;
+      --excel-green: #15803D;
+      --excel-green-hover: #166534;
+      --warn-bg: #FEF3C7;
+      --warn-row-bg: #FFFBEB;
+      --warn-text: #B45309;
+      --warn-border: #F59E0B;
+      --ok-bg: #DCFCE7;
+      --ok-text: #166534;
+      --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+      --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.05), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+      --radius-md: 8px;
+      --radius-lg: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      background: var(--bg-body);
+      color: var(--text-main);
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    body.selecting { user-select: none; -webkit-user-select: none; }
+
+    /* 탑 내비게이션 바 */
+    .top-bar {
+      position: sticky;
+      top: 0;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(8px);
+      min-height: 64px;
+      padding: 10px 32px;
+      border-bottom: 1px solid var(--border-base);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      z-index: 100;
+    }
+
+    .app-title {
+      font-size: 18px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--primary);
+    }
+
+    .app-title i {
+      color: var(--excel-green);
+      font-size: 22px;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: var(--radius-md);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      border: 1px solid transparent;
+      outline: none;
+      font-family: inherit;
+      white-space: nowrap;
+    }
+
+    .btn-sm {
+      padding: 6px 10px;
+      font-size: 13px;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: white;
+      box-shadow: var(--shadow-sm);
+    }
+    .btn-primary:hover { background: var(--primary-hover); transform: translateY(-1px); }
+
+    .btn-excel {
+      background: var(--excel-green);
+      color: white;
+      box-shadow: var(--shadow-sm);
+    }
+    .btn-excel:hover { background: var(--excel-green-hover); transform: translateY(-1px); }
+
+    .btn-outline {
+      background: var(--secondary);
+      color: var(--text-main);
+      border-color: var(--border-base);
+    }
+    .btn-outline:hover { background: var(--secondary-hover); border-color: var(--border-dark); }
+
+    .btn-danger {
+      color: #DC2626;
+      border-color: #FECACA;
+      background: #FEF2F2;
+    }
+    .btn-danger:hover { background: #FEE2E2; }
+
+    /* 드롭다운 메뉴 (표시 컬럼용) */
+    .dropdown-wrapper { position: relative; display: inline-block; }
+    .dropdown-menu {
+      position: absolute;
+      top: 100%;
+      right: 0;
+      margin-top: 8px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-base);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-md);
+      padding: 12px;
+      z-index: 200;
+      min-width: 150px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .dropdown-menu label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      user-select: none;
+    }
+    .dropdown-menu input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    /* 메인 컨테이너 */
+    .container {
+      padding: 32px;
+      max-width: 1440px;
+      margin: 0 auto;
+      width: 100%;
+      flex: 1;
+    }
+
+    .keynote-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-base);
+      border-radius: var(--radius-lg);
+      padding: 28px 32px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-md);
+      position: relative;
+    }
+
+    .html-textarea {
+      width: 100%;
+      height: 480px;
+      padding: 20px;
+      border: 1px solid var(--border-base);
+      border-radius: var(--radius-md);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13.5px;
+      line-height: 1.65;
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
+    }
+    .html-textarea:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(17, 24, 39, 0.06);
+    }
+    .html-textarea.drag-over {
+      border-color: var(--excel-green);
+      background-color: #F0FDF4;
+      border-style: dashed;
+      border-width: 2px;
+    }
+
+    /* 가이드 박스 */
+    .guide-box {
+      margin-bottom: 14px;
+      padding: 14px 18px;
+      background: #F3F4F6;
+      border-radius: var(--radius-md);
+      font-size: 13px;
+      color: var(--text-main);
+      border: 1px solid var(--border-base);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .guide-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+      line-height: 1.5;
+    }
+    .guide-code {
+      color: #2563EB;
+      font-weight: 700;
+      font-size: 13px;
+      background: #FFFFFF;
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid #E5E7EB;
+    }
+
+    /* 요약 & 컨트롤 바 */
+    .control-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-base);
+      border-radius: var(--radius-lg);
+      padding: 16px 20px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .control-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .stats-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    .stat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: #F3F4F6;
+      color: var(--text-main);
+      font-size: 13px;
+      border: 1px solid var(--border-base);
+    }
+
+    .stat-pill.warn-pill {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border-color: #FCD34D;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .stat-pill.warn-pill:hover {
+      filter: brightness(0.96);
+    }
+    .stat-pill.warn-pill.active {
+      background: var(--warn-border);
+      color: #FFFFFF;
+      border-color: var(--warn-text);
+    }
+
+    .filter-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .filter-pill {
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: #FFFFFF;
+      color: var(--text-muted);
+      border: 1px solid var(--border-base);
+      transition: all 0.15s;
+      font-family: inherit;
+    }
+    .filter-pill:hover {
+      border-color: var(--border-dark);
+      color: var(--text-main);
+    }
+    .filter-pill.active {
+      background: var(--primary);
+      color: #FFFFFF;
+      border-color: var(--primary);
+    }
+
+    .excel-settings {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-light);
+      font-size: 13px;
+    }
+
+    .setting-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .setting-item label {
+      font-weight: 600;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .compact-input {
+      padding: 6px 10px;
+      border: 1px solid var(--border-base);
+      border-radius: 6px;
+      font-size: 13px;
+      font-family: inherit;
+      color: var(--text-main);
+      outline: none;
+      width: 145px;
+      transition: border-color 0.2s;
+    }
+    .compact-input:focus {
+      border-color: var(--primary);
+    }
+    .compact-select {
+      padding: 5px 10px;
+      border: 1px solid var(--border-base);
+      border-radius: 6px;
+      font-size: 13px;
+      font-family: inherit;
+      color: var(--text-main);
+      background: #FFFFFF;
+      outline: none;
+      cursor: pointer;
+    }
+
+    /* 테이블 스타일 */
+    .table-responsive {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid var(--border-base);
+      border-radius: var(--radius-md);
+      position: relative;
+      background: var(--bg-surface);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      text-align: left;
+    }
+
+    th {
+      border: 1px solid #D1D5DB;
+      padding: 11px 10px;
+      background: #F3F4F6;
+      font-weight: 600;
+      text-align: center;
+      position: relative;
+      user-select: none;
+      white-space: nowrap;
+    }
+
+    th .th-sub {
+      display: block;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    td {
+      border: 1px solid #D1D5DB;
+      padding: 11px 12px;
+      vertical-align: top;
+      word-break: keep-all;
+      line-height: 1.6;
+      position: relative;
+      cursor: cell;
+      transition: background 0.1s;
+    }
+
+    tr.issue-row td {
+      background-color: var(--warn-row-bg);
+    }
+
+    /* 상태 배지 */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge-ok {
+      background: var(--ok-bg);
+      color: var(--ok-text);
+    }
+    .badge-warn {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border: 1px solid #FCD34D;
+    }
+
+    /* 너비 조절 Resizer */
+    .resizer {
+      position: absolute;
+      right: 0;
+      top: 0;
+      width: 5px;
+      height: 100%;
+      cursor: col-resize;
+      user-select: none;
+      z-index: 10;
+    }
+    .resizer:hover, .resizing { border-right: 2px solid var(--primary); }
+
+    /* 에디터블 포커스 및 하이라이트 */
+    td[contenteditable="true"] {
+      cursor: text;
+      background-color: #FFFFFF !important;
+      outline: 2px solid var(--primary);
+      outline-offset: -2px;
+    }
+    .selected-cell { background-color: var(--selection-bg) !important; }
+
+    /* 숨기기/해제 관련 스타일 */
+    .row-checkbox { cursor: pointer; width: 16px; height: 16px; accent-color: var(--primary); }
+    .hidden-row { display: none !important; }
+    .filtered-row { display: none !important; }
+    .hidden-col { display: none !important; }
+    .unhide-btn { cursor: pointer; transition: color 0.2s; font-size: 16px; }
+    .unhide-btn:hover { color: var(--primary-hover); }
+
+    .hidden { display: none !important; }
+
+    /* 토스트 메시지 */
+    .toast {
+      visibility: hidden;
+      min-width: 250px;
+      background-color: #1F2937;
+      color: #fff;
+      text-align: center;
+      border-radius: var(--radius-md);
+      padding: 12px 18px;
+      position: fixed;
+      z-index: 1000;
+      left: 50%;
+      bottom: 30px;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.15);
+      opacity: 0;
+      transition: opacity 0.25s, bottom 0.25s;
+    }
+    .toast.show { visibility: visible; opacity: 1; bottom: 48px; }
+
+    @media (max-width: 768px) {
+      .top-bar { padding: 12px 16px; }
+      .container { padding: 16px; }
+      .keynote-card { padding: 20px 16px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 상단 네비게이션 바 -->
+  <header class="top-bar">
+    <div class="app-title">
+      <i class="ph-bold ph-file-xls"></i> KPC 문제 엑셀 변환
+    </div>
+
+    <div class="actions">
+      <!-- 입력 화면 전용 버튼 -->
+      <input type="file" id="txtFileInput" accept=".txt,text/plain" class="hidden" onchange="handleFileUpload(event)">
+      <button class="btn btn-outline" id="btnOpenFile" onclick="document.getElementById('txtFileInput').click()">
+        <i class="ph ph-folder-open"></i> TXT 파일 열기
+      </button>
+      <input type="file" id="excelFileInput" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" class="hidden" onchange="handleExcelUpload(event)">
+      <button class="btn btn-outline" id="btnOpenExcel" onclick="document.getElementById('excelFileInput').click()">
+        <i class="ph ph-file-xls"></i> 엑셀 파일 열기
+      </button>
+      <button class="btn btn-outline" id="btnLoadSample" onclick="loadSampleData()">
+        <i class="ph ph-sparkle"></i> 샘플 불러오기
+      </button>
+      <button class="btn btn-primary" id="btnSubmit" onclick="analyzeAndRender()">
+        <i class="ph ph-magic-wand"></i> 데이터 추출 및 표 생성
+      </button>
+
+      <!-- 출력(표) 화면 전용 버튼 -->
+      <div id="colMenuWrapper" class="dropdown-wrapper hidden">
+        <button class="btn btn-outline" onclick="toggleColumnMenu(event)">
+          <i class="ph ph-columns"></i> 표시 컬럼
+        </button>
+        <div id="columnMenu" class="dropdown-menu hidden">
+          <label><input type="checkbox" checked onchange="toggleColumn(1, this.checked)"> 회차</label>
+          <label><input type="checkbox" checked onchange="toggleColumn(2, this.checked)"> 종목</label>
+          <label><input type="checkbox" checked onchange="toggleColumn(3, this.checked)"> 유형</label>
+          <label><input type="checkbox" checked onchange="toggleColumn(4, this.checked)"> 문항</label>
+          <label><input type="checkbox" checked onchange="toggleColumn(5, this.checked)"> 상태</label>
+          <label><input type="checkbox" checked onchange="toggleColumn(6, this.checked)"> 문제</label>
+        </div>
+      </div>
+
+      <button class="btn btn-outline hidden" id="btnBack" onclick="switchToInput()">
+        <i class="ph ph-arrow-left"></i> 텍스트 다시 입력
+      </button>
+      <button class="btn btn-danger hidden" id="btnCrop" onclick="applySelectionToPreview()">
+        <i class="ph ph-scissors"></i> 영역 자르기
+      </button>
+      <button class="btn btn-outline hidden" id="btnExportJson" onclick="exportToJSON()">
+        <i class="ph ph-file-code"></i> JSON 저장
+      </button>
+      <button class="btn btn-excel hidden" id="btnExportExcel" onclick="exportToExcel()">
+        <i class="ph-bold ph-microsoft-excel-logo"></i> 엑셀(.xlsx) 저장
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- 1. 입력 패널 -->
+    <div id="panelInput" class="keynote-card">
+      <div style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-bottom: 12px;">
+        <div>
+          <h3 style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 17px;">
+            <i class="ph-fill ph-textbox"></i> 원본 문제 TXT 붙여넣기
+          </h3>
+          <p style="color: var(--text-muted); font-size: 14px;">
+            복사한 문제 TXT 내용을 아래 영역에 붙여넣거나(Ctrl+V), <code>.txt</code> 또는 백업받은 <code>.xlsx</code> 파일을 드래그 앤 드롭하세요.
+          </p>
+        </div>
+
+        <!-- 조판부호 토글 및 가이드 버튼 -->
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <button class="btn btn-outline btn-sm" onclick="toggleGuide()">
+            <i class="ph ph-info"></i> 가이드
+          </button>
+          <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--primary); user-select: none;">
+            <input type="checkbox" id="chkShowMarks" onchange="toggleMarks()" style="width: 16px; height: 16px; accent-color: var(--primary);">
+            조판부호 표시
+          </label>
+        </div>
+      </div>
+
+      <!-- 가이드 패널 (기본 숨김) -->
+      <div id="marksGuide" class="guide-box hidden">
+        <div class="guide-row">
+          <strong style="display: flex; align-items: center; gap: 4px;"><i class="ph-fill ph-list-checks"></i> 자동 파싱 규칙:</strong>
+          <span>블록 구분: <code class="guide-code">해설지 보기</code> 기준</span>
+          <span>종목 변환: <code class="guide-code">정보관리 → 관리</code> <code class="guide-code">컴시응 → 응용</code></span>
+          <span>회차 변환: <code class="guide-code">KPC + 모의_2026.11 → K모(2026.11)</code></span>
+          <span>중복 제목 자동 제거 및 <code class="guide-code">…</code> 잘림 / 소문항 중복 자동 감지</span>
+        </div>
+        <div class="guide-row" style="border-top: 1px solid #E5E7EB; padding-top: 8px;">
+          <strong style="display: flex; align-items: center; gap: 4px;"><i class="ph-fill ph-question"></i> 조판부호 매핑:</strong>
+          <span>공백 ➔ <code class="guide-code">␣</code></span>
+          <span>탭(Tab) ➔ <code class="guide-code">→</code></span>
+          <span>줄바꿈(Enter) ➔ <code class="guide-code">↵</code></span>
+          <span>특수공백(NBSP) ➔ <code class="guide-code">◇</code></span>
+        </div>
+      </div>
+
+      <textarea id="txtSource" class="html-textarea" spellcheck="false" placeholder="클릭 후 Ctrl+V (또는 Cmd+V)를 눌러 문제 TXT를 붙여넣거나 .txt / .xlsx 파일을 여기로 끌어다 놓으세요..."></textarea>
+    </div>
+
+    <!-- 2. 출력(검수 & 편집 & 엑셀 설정) 패널 -->
+    <div id="panelOutput" class="hidden">
+
+      <!-- 요약 및 필터/엑셀 설정 바 -->
+      <div class="control-card">
+        <div class="control-row">
+          <!-- 통계 배지 -->
+          <div class="stats-group" id="statsSummary">
+            <span class="stat-pill">총 0문제</span>
+          </div>
+
+          <!-- 정렬 및 종목 필터 -->
+          <div class="filter-group">
+            <select id="sortSelect" class="compact-select" onchange="applySortAndRender()">
+              <option value="type_num">교시(유형)·문항순 정렬</option>
+              <option value="original">원본 순서 유지</option>
+            </select>
+            <button class="filter-pill active" data-subject="ALL" onclick="setSubjectFilter('ALL')">전체</button>
+            <button class="filter-pill" data-subject="공통" onclick="setSubjectFilter('공통')">공통</button>
+            <button class="filter-pill" data-subject="관리" onclick="setSubjectFilter('관리')">관리</button>
+            <button class="filter-pill" data-subject="응용" onclick="setSubjectFilter('응용')">응용</button>
+          </div>
+        </div>
+
+        <!-- 엑셀 내보내기 설정 (시트명 & 회차 일괄 변경) -->
+        <div class="excel-settings">
+          <div class="setting-item">
+            <label for="inputSheetName"><i class="ph ph-file-xls"></i> 엑셀 시트명:</label>
+            <input type="text" id="inputSheetName" class="compact-input" value="모의(KPC)" placeholder="예: 모의(KPC)">
+          </div>
+          <div class="setting-item">
+            <label for="inputBatchRound"><i class="ph ph-arrows-clockwise"></i> 회차 일괄 변경:</label>
+            <input type="text" id="inputBatchRound" class="compact-input" value="" placeholder="예: K모(2026.11)">
+            <button class="btn btn-outline btn-sm" onclick="applyBatchRound()">적용</button>
+          </div>
+          <div style="margin-left: auto; color: var(--text-muted); font-size: 12.5px;">
+            <i class="ph ph-info"></i> 더블클릭: 직접 수정 (수정 시 상태 자동 재검수)
+          </div>
+        </div>
+      </div>
+
+      <!-- 데이터 테이블 -->
+      <div class="table-responsive">
+        <table id="targetTable">
+          <thead>
+            <tr>
+              <th style="width: 42px;" class="unhide-btn" onclick="showHiddenRows()" title="숨긴 행 모두 해제">
+                <i class="ph ph-eye-slash"></i>
+              </th>
+              <th style="width: 130px;">회차</th>
+              <th style="width: 85px;">종목</th>
+              <th style="width: 70px;">유형</th>
+              <th style="width: 95px;">문항<span class="th-sub">(참고용)</span></th>
+              <th style="width: 115px;">상태<span class="th-sub">(검수용)</span></th>
+              <th>문제</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- 토스트 알림 -->
+  <div id="toastCopied" class="toast">
+    <i class="ph-bold ph-check-circle"></i> <span>알림 메시지</span>
+  </div>
+
+  <script>
+    // 전역 상태
+    let parsedItems = [];          // 파싱된 전체 문제 배열
+    let activeSubjectFilter = 'ALL';
+    let onlyIssuesFilter = false;
+    let isSelecting = false;
+    let startCell = null;
+    let endCell = null;
+
+    // --- 1. 조판부호(Typesetting Marks) 기능 ---
+    function toggleGuide() {
+      document.getElementById('marksGuide').classList.toggle('hidden');
+    }
+
+    function applyMarks() {
+      const txtSource = document.getElementById('txtSource');
+      let text = removeMarksText(txtSource.value);
+      text = text.replace(/ /g, '␣')
+                 .replace(/\t/g, '→\t')
+                 .replace(/\n/g, '↵\n')
+                 .replace(/\xA0/g, '◇');
+      txtSource.value = text;
+    }
+
+    function removeMarksText(text) {
+      if (!text) return '';
+      return text.replace(/␣/g, ' ')
+                 .replace(/→\t/g, '\t')
+                 .replace(/→/g, '')
+                 .replace(/↵\n/g, '\n')
+                 .replace(/↵/g, '')
+                 .replace(/◇/g, '\xA0');
+    }
+
+    function removeMarks() {
+      const txtSource = document.getElementById('txtSource');
+      txtSource.value = removeMarksText(txtSource.value);
+    }
+
+    function toggleMarks() {
+      const isChecked = document.getElementById('chkShowMarks').checked;
+      if (isChecked) applyMarks();
+      else removeMarks();
+    }
+
+    // --- 2. 파일 업로드(TXT / 엑셀) & 드래그 앤 드롭 ---
+    function handleFileUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      readTextFile(file);
+      event.target.value = '';
+    }
+
+    function readTextFile(file) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const txtSource = document.getElementById('txtSource');
+        txtSource.value = e.target.result || '';
+        if (document.getElementById('chkShowMarks').checked) applyMarks();
+        showToast(`'${file.name}' 파일을 불러왔습니다.`);
+      };
+      reader.onerror = () => showToast('파일을 읽는 중 오류가 발생했습니다.');
+      reader.readAsText(file, 'UTF-8');
+    }
+
+    function handleExcelUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      readExcelFile(file);
+      event.target.value = '';
+    }
+
+    function readExcelFile(file) {
+      if (typeof XLSX === 'undefined') {
+        showToast('엑셀 라이브러리(SheetJS)를 불러오지 못했습니다.');
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+
+          if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+            showToast('엑셀 파일에 시트가 없습니다.');
+            return;
+          }
+
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+          const rows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+          if (!rows || rows.length === 0) {
+            showToast('엑셀 시트에 불러올 데이터가 없습니다.');
+            return;
+          }
+
+          const items = [];
+          let detectedRound = '';
+
+          rows.forEach((row, idx) => {
+            const roundVal = String(row['회차'] ?? '').trim();
+            const subjectRaw = String(row['종목'] ?? '').trim();
+            const typeRaw = String(row['유형'] ?? '').trim();
+            const problemRaw = String(row['문제'] ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+
+            if (!roundVal && !subjectRaw && !typeRaw && !problemRaw) return;
+
+            const subject = normalizeSubject(subjectRaw);
+            const isNumericType = /^\d+$/.test(typeRaw);
+            const typeVal = isNumericType ? parseInt(typeRaw, 10) : typeRaw;
+
+            // 문항 번호 복원 (문제 첫 줄의 '숫자.' 패턴 탐색)
+            const firstLine = problemRaw.split('\n')[0] || '';
+            const qMatch = firstLine.match(/^(\d+)\.\s*/);
+            const questionNum = qMatch ? parseInt(qMatch[1], 10) : (idx + 1);
+            const questionLabel = isNumericType
+              ? (qMatch ? `${typeVal}교시 ${questionNum}번` : `${typeVal}교시`)
+              : (qMatch ? `${questionNum}번` : '-');
+
+            if (!detectedRound && roundVal) detectedRound = roundVal;
+
+            const statusObj = evaluateProblemStatus(problemRaw);
+
+            items.push({
+              uid: idx,
+              originalIndex: idx,
+              round: roundVal,
+              subject: subject,
+              type: typeVal,
+              questionNum: questionNum,
+              questionLabel: questionLabel,
+              problem: problemRaw,
+              status: statusObj
+            });
+          });
+
+          if (items.length === 0) {
+            showToast('인식된 문제 데이터가 없습니다. 컬럼명(회차, 종목, 유형, 문제)을 확인해주세요.');
+            return;
+          }
+
+          parsedItems = items;
+          activeSubjectFilter = 'ALL';
+          onlyIssuesFilter = false;
+
+          document.getElementById('inputSheetName').value = firstSheetName || '모의(KPC)';
+          document.getElementById('inputBatchRound').value = detectedRound || '';
+
+          document.querySelectorAll('.filter-pill').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.subject === 'ALL');
+          });
+
+          applySortAndRender();
+          switchToOutput();
+          showToast(`'${file.name}'에서 총 ${items.length}개의 문제를 불러왔습니다.`);
+        } catch (err) {
+          console.error(err);
+          showToast('엑셀 파일을 읽는 중 오류가 발생했습니다.');
+        }
+      };
+      reader.onerror = () => showToast('엑셀 파일을 읽는 중 오류가 발생했습니다.');
+      reader.readAsArrayBuffer(file);
+    }
+
+    // --- 3. 샘플 데이터 불러오기 ---
+    function loadSampleData() {
+      const sampleText = `모의
+공통
+KPC
+모의_2026.11
+1교시 1번
+ZAM(Z-Angle Memory)
+1. ZAM(Z-Angle Memory)
+
+📖 해설지 보기(로그인 필요)
+모의
+공통
+KPC
+모의_2026.11
+2교시 4번
+최적화 문제를 해결하기 위해 자연계의 진화 원리를 모방한 유전자 알고리즘(Genetic Algorithm)이 다양한 분야에서 활용되고 있다. 다음을 설명하시오.
+4. 최적화 문제를 해결하기 위해 자연계의 진화 원리를 모방한 유전자 알고리즘(Genetic Algorithm)이 다양한 분야에서 활용되고 있다. 다음을 설명하시오.
+가. 유전 알고리즘의 개념 및 특징
+나. 유전 알고리즘의 선택기법과 교배기법
+나. 유전 알고리즘의 활용사례
+
+📖 해설지 보기(로그인 필요)
+모의
+정보관리
+KPC
+모의_2026.11
+2교시 5번
+생성형 AI에 대하여 다음을 설명하시오.
+5. 생성형 AI에 대하여 다음을 설명하시오.
+가. 프롬프트 엔지니어링(Prompt Engineering)
+나. 컨텍스트 엔지니어링(Context Engineering)
+다. 하네스 엔지니어링(Harness Engineering)
+
+📖 해설지 보기(로그인 필요)
+모의
+정보관리
+KPC
+모의_2026.11
+3교시 6번
+업무 자동화와 AI 에이전트(AI Agent) 도입이 확산되면서 서비스 계정, API 키, 접근 토큰 등 비인간 신원(NHI, Non-Human Identities)이 급증하고 있다. 이에 따라 비인간 신원에 대한 체계적인 식별 및 접근통제의 중요성이 높아지고 있다. 이와 관련하여 다음을 설명하시오.
+6. 업무 자동화와 AI 에이전트(AI Agent) 도입이 확산되면서 서비스 계정, API 키, 접근 토큰 등 비인간 신원(NHI, Non-Human Identities)이 급증하고 있다. 이에 따라 비인간 신원에 대한 체계적인 식별 및 접근통제의 중요성이 높아지고 있다. 이와 관련하여 다음을 설명하시오.
+가. 제로트러스트(Zero Trust)의 개념 및 핵심 원칙
+나. 사용자 신원(Huma…
+
+📖 해설지 보기(로그인 필요)
+모의
+컴시응
+KPC
+모의_2026.11
+4교시 7번
+최근 보안 위협 고도화에 대응하여 정부는 자발적 보안 투자 유도와 알 권리 보장을 위해 「정보보호산업의 진흥에 관한 법률 시행령」을 개정하고 정보보호 공시 의무 대상을 대폭 확대하였다. 정보보호 공시제도에 대하여 다음 물음에 답하시오.
+7. 최근 보안 위협 고도화에 대응하여 정부는 자발적 보안 투자 유도와 알 권리 보장을 위해 「정보보호산업의 진흥에 관한 법률 시행령」을 개정하고 정보보호 공시 의무 대상을 대폭 확대하였다. 정보보호 공시제도에 대하여 다음 물음에 답하시오.
+가. 정보보호 공시제도 개념과 추진 배경
+나. 정보보호 공시제도의 이행 절차 및 이행 시 혜택
+다. 2026년「정보보호산업의 진흥에 관한 법률 시행령」개…
+
+📖 해설지 보기(로그인 필요)
+모의
+컴시응
+KPC
+모의_2026.11
+3교시 7번
+네트워크 규모의 거대화에 따라 자율형 네트워크의 필요성이 강조되고 있다. 다음 물음에 답하시오.
+7. 네트워크 규모의 거대화에 따라 자율형 네트워크의 필요성이 강조되고 있다. 다음 물음에 답하시오.
+가. 디지털 트윈 네트워크
+나. 디지털 트윈 네트워크 아키텍처 및 인터페이스
+다. 디지털 트윈 네트워크 구축 시 고려사항
+
+📖 해설지 보기(로그인 필요)`;
+
+      const txtSource = document.getElementById('txtSource');
+      txtSource.value = sampleText;
+      if (document.getElementById('chkShowMarks').checked) applyMarks();
+      showToast('샘플 문제 6건이 입력되었습니다.');
+    }
+
+    // --- 4. 문제 품질 검수 엔진 (잘림, 소문항 중복 감지) ---
+    function evaluateProblemStatus(problemText) {
+      const reasons = [];
+      const trimmed = (problemText || '').trim();
+
+      if (!trimmed) {
+        reasons.push('내용 없음');
+      } else {
+        // 1) 말줄임표(…, ...)로 끝나는 잘림 의심 감지
+        if (/(…|\.{3})\s*$/.test(trimmed)) {
+          reasons.push('잘림(…)');
+        }
+
+        // 2) 소문항 기호(가., 나., 다., 라., 마.) 중복 감지
+        const lines = trimmed.split('\n').map(l => l.trim());
+        const markerCounts = {};
+        lines.forEach(line => {
+          const m = line.match(/^([가나다라마바사아자차카타파하])\.\s*/);
+          if (m) {
+            const key = m[1];
+            markerCounts[key] = (markerCounts[key] || 0) + 1;
+          }
+        });
+        const duplicated = Object.keys(markerCounts).filter(k => markerCounts[k] > 1);
+        if (duplicated.length > 0) {
+          reasons.push(`소문항 중복(${duplicated.join(',')})`);
+        }
+      }
+
+      return {
+        hasIssue: reasons.length > 0,
+        reasons
+      };
+    }
+
+    function renderStatusBadgeHtml(statusObj) {
+      if (!statusObj.hasIssue) {
+        return `<span class="badge badge-ok"><i class="ph-bold ph-check"></i> 정상</span>`;
+      }
+      return statusObj.reasons
+        .map(r => `<span class="badge badge-warn"><i class="ph-bold ph-warning"></i> ${escapeHtml(r)}</span>`)
+        .join('<br>');
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&')
+        .replace(/</g, '<')
+        .replace(/>/g, '>')
+        .replace(/"/g, '"');
+    }
+
+    // --- 5. 스마트 TXT 파싱 엔진 ---
+    function normalizeSubject(raw) {
+      const s = (raw || '').trim();
+      if (s === '정보관리') return '관리';
+      if (s === '컴시응') return '응용';
+      if (s === '공통') return '공통';
+      return s || '공통';
+    }
+
+    function formatRoundString(category, org, rawRound) {
+      const cat = (category || '').trim();
+      const o = (org || '').trim();
+      const rr = (rawRound || '').trim();
+
+      // 예: KPC + 모의_2026.11 -> K모(2026.11)
+      const roundMatch = rr.match(/^(모의|기출)[_\s-]?(.+)$/);
+      if (roundMatch) {
+        const prefixOrg = o ? o.charAt(0) : '';
+        const prefixCat = roundMatch[1].charAt(0);
+        return `${prefixOrg}${prefixCat}(${roundMatch[2].trim()})`;
+      }
+      if (o && cat && rr) {
+        return `${o.charAt(0)}${cat.charAt(0)}(${rr})`;
+      }
+      return rr || `${o} ${cat}`.trim();
+    }
+
+    function analyzeAndRender() {
+      let sourceText = document.getElementById('txtSource').value;
+      sourceText = removeMarksText(sourceText);
+
+      if (!sourceText.trim()) {
+        showToast('분석할 문제 TXT 데이터를 입력해주세요.');
+        return;
+      }
+
+      // 정규화된 줄바꿈으로 변환
+      const normalized = sourceText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+      // '해설지 보기' 라인 기준으로 블록 분리
+      const rawBlocks = normalized
+        .split(/^.*해설지\s*보기.*$/gm)
+        .map(b => b.trim())
+        .filter(b => b.length > 0);
+
+      const items = [];
+      let detectedCategory = '';
+      let detectedOrg = '';
+      let detectedRound = '';
+
+      rawBlocks.forEach((block, idx) => {
+        const lines = block
+          .split('\n')
+          .map(l => l.trim())
+          .filter(l => l.length > 0);
+
+        if (lines.length === 0) return;
+
+        // 'N교시 M번' 라인 탐색
+        const periodIdx = lines.findIndex(l => /(\d+)\s*교시\s*(\d+)\s*번/.test(l));
+        if (periodIdx === -1) return;
+
+        const periodMatch = lines[periodIdx].match(/(\d+)\s*교시\s*(\d+)\s*번/);
+        const typeNum = parseInt(periodMatch[1], 10);
+        const questionNum = parseInt(periodMatch[2], 10);
+        const questionLabel = `${typeNum}교시 ${questionNum}번`;
+
+        // 메타데이터 추출 (N교시 M번 이전 라인들)
+        const metaLines = lines.slice(0, periodIdx);
+        let category = '';
+        let subjectRaw = '';
+        let org = '';
+        let rawRound = '';
+
+        if (metaLines.length >= 4) {
+          category = metaLines[metaLines.length - 4];
+          subjectRaw = metaLines[metaLines.length - 3];
+          org = metaLines[metaLines.length - 2];
+          rawRound = metaLines[metaLines.length - 1];
+        } else if (metaLines.length === 3) {
+          subjectRaw = metaLines[0];
+          org = metaLines[1];
+          rawRound = metaLines[2];
+          category = rawRound.startsWith('모의') ? '모의' : (rawRound.startsWith('기출') ? '기출' : '');
+        } else if (metaLines.length > 0) {
+          rawRound = metaLines[metaLines.length - 1];
+        }
+
+        const subject = normalizeSubject(subjectRaw);
+        const roundFormatted = formatRoundString(category, org, rawRound);
+
+        if (!detectedCategory && category) detectedCategory = category;
+        if (!detectedOrg && org) detectedOrg = org;
+        if (!detectedRound && roundFormatted) detectedRound = roundFormatted;
+
+        // 문제 본문 추출 (N교시 M번 이후 라인들)
+        let bodyLines = lines.slice(periodIdx + 1);
+
+        // 첫 줄이 번호 없는 요약 제목이고, 둘째 줄이 "숫자." 로 시작하면 중복 제목 제거
+        if (bodyLines.length >= 2 && !/^\d+\./.test(bodyLines[0]) && /^\d+\./.test(bodyLines[1])) {
+          bodyLines = bodyLines.slice(1);
+        }
+
+        const problemText = bodyLines.join('\n').trim();
+        const statusObj = evaluateProblemStatus(problemText);
+
+        items.push({
+          uid: idx,
+          originalIndex: idx,
+          round: roundFormatted,
+          subject: subject,
+          type: typeNum,
+          questionNum: questionNum,
+          questionLabel: questionLabel,
+          problem: problemText,
+          status: statusObj
+        });
+      });
+
+      if (items.length === 0) {
+        showToast('인식된 문제가 없습니다. TXT 형식을 확인해주세요.');
+        return;
+      }
+
+      parsedItems = items;
+      activeSubjectFilter = 'ALL';
+      onlyIssuesFilter = false;
+
+      // 엑셀 시트명 & 회차 일괄 변경 입력값 자동 세팅
+      const defaultSheetName = (detectedCategory && detectedOrg)
+        ? `${detectedCategory}(${detectedOrg})`
+        : (detectedOrg || '기출문제');
+      document.getElementById('inputSheetName').value = defaultSheetName;
+      document.getElementById('inputBatchRound').value = detectedRound || '';
+
+      // 필터 버튼 초기화
+      document.querySelectorAll('.filter-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.subject === 'ALL');
+      });
+
+      applySortAndRender();
+      switchToOutput();
+      showToast(`총 ${items.length}개의 문제를 추출했습니다.`);
+    }
+
+    // --- 6. 정렬, 필터, 테이블 렌더링 ---
+    function applySortAndRender() {
+      const sortMode = document.getElementById('sortSelect').value;
+      const sorted = [...parsedItems];
+
+      if (sortMode === 'type_num') {
+        sorted.sort((a, b) => {
+          const typeA = typeof a.type === 'number' ? a.type : Number.MAX_SAFE_INTEGER;
+          const typeB = typeof b.type === 'number' ? b.type : Number.MAX_SAFE_INTEGER;
+          if (typeA !== typeB) return typeA - typeB;
+          if (a.questionNum !== b.questionNum) return a.questionNum - b.questionNum;
+          return a.originalIndex - b.originalIndex;
+        });
+      } else {
+        sorted.sort((a, b) => a.originalIndex - b.originalIndex);
+      }
+
+      renderTable(sorted);
+      updateSummaryStats();
+      applyRowFilters();
+    }
+
+    function renderTable(items) {
+      const tbody = document.getElementById('tableBody');
+      tbody.innerHTML = '';
+      resetColumns();
+
+      items.forEach(item => {
+        const tr = document.createElement('tr');
+        tr.dataset.uid = item.uid;
+        tr.dataset.subject = item.subject;
+        tr.dataset.hasIssue = item.status.hasIssue ? 'true' : 'false';
+        if (item.status.hasIssue) tr.classList.add('issue-row');
+
+        const problemHtml = escapeHtml(item.problem).replace(/\n/g, '<br>');
+
+        tr.innerHTML = `
+          <td style="text-align: center;"><input type="checkbox" class="row-checkbox" title="행 숨기기"></td>
+          <td style="text-align: center; font-weight: 500;">${escapeHtml(item.round)}</td>
+          <td style="text-align: center; font-weight: 600;">${escapeHtml(item.subject)}</td>
+          <td style="text-align: center; font-weight: 700;">${escapeHtml(item.type)}</td>
+          <td style="text-align: center; color: var(--text-muted); font-size: 13px;">${escapeHtml(item.questionLabel)}</td>
+          <td style="text-align: center;">${renderStatusBadgeHtml(item.status)}</td>
+          <td>${problemHtml}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      clearSelection();
+      initResizers();
+    }
+
+    function updateSummaryStats() {
+      const tbody = document.getElementById('tableBody');
+      const rows = Array.from(tbody.querySelectorAll('tr')).filter(r => !r.classList.contains('hidden-row'));
+
+      const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
+      let issueCount = 0;
+
+      rows.forEach(row => {
+        const typeVal = parseInt(row.cells[3]?.innerText.trim(), 10);
+        if (counts[typeVal] !== undefined) counts[typeVal]++;
+        if (row.dataset.hasIssue === 'true') issueCount++;
+      });
+
+      const statsEl = document.getElementById('statsSummary');
+      statsEl.innerHTML = `
+        <span class="stat-pill">총 ${rows.length}문제</span>
+        <span class="stat-pill" style="font-weight:500; color:var(--text-muted);">
+          1교시 ${counts[1]} · 2교시 ${counts[2]} · 3교시 ${counts[3]} · 4교시 ${counts[4]}
+        </span>
+        <button type="button" class="stat-pill warn-pill ${onlyIssuesFilter ? 'active' : ''}" onclick="toggleOnlyIssuesFilter()" title="클릭하여 확인 필요 항목만 필터링">
+          <i class="ph-bold ph-warning"></i> 확인 필요 ${issueCount}건
+        </button>
+      `;
+    }
+
+    function setSubjectFilter(subject) {
+      activeSubjectFilter = subject;
+      document.querySelectorAll('.filter-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.subject === subject);
+      });
+      applyRowFilters();
+    }
+
+    function toggleOnlyIssuesFilter() {
+      onlyIssuesFilter = !onlyIssuesFilter;
+      updateSummaryStats();
+      applyRowFilters();
+    }
+
+    function applyRowFilters() {
+      const tbody = document.getElementById('tableBody');
+      Array.from(tbody.rows).forEach(row => {
+        const matchSubject = (activeSubjectFilter === 'ALL') || (row.dataset.subject === activeSubjectFilter);
+        const matchIssue = !onlyIssuesFilter || (row.dataset.hasIssue === 'true');
+        if (matchSubject && matchIssue) {
+          row.classList.remove('filtered-row');
+        } else {
+          row.classList.add('filtered-row');
+        }
+      });
+    }
+
+    function applyBatchRound() {
+      const newRound = document.getElementById('inputBatchRound').value.trim();
+      if (!newRound) {
+        showToast('변경할 회차 값을 입력해주세요.');
+        return;
+      }
+
+      const tbody = document.getElementById('tableBody');
+      let updatedCount = 0;
+      Array.from(tbody.rows).forEach(row => {
+        if (row.classList.contains('hidden-row') || row.classList.contains('filtered-row')) return;
+        row.cells[1].innerText = newRound;
+        const uid = parseInt(row.dataset.uid, 10);
+        const item = parsedItems.find(it => it.uid === uid);
+        if (item) item.round = newRound;
+        updatedCount++;
+      });
+
+      showToast(`${updatedCount}개 행의 회차를 '${newRound}'(으)로 변경했습니다.`);
+    }
+
+    // --- 7. 엑셀(.xlsx) & JSON 내보내기 ---
+    function getExportableRowsData() {
+      const tbody = document.getElementById('tableBody');
+      const rows = Array.from(tbody.querySelectorAll('tr'));
+      const result = [];
+
+      const getCleanText = (cell) => {
+        const temp = document.createElement('div');
+        temp.innerHTML = cell.innerHTML.replace(/<br\s*\/?>/gi, '\n');
+        return temp.innerText.trim();
+      };
+
+      rows.forEach(row => {
+        if (row.classList.contains('hidden-row') || row.classList.contains('filtered-row')) return;
+        if (row.cells.length < 7) return;
+
+        const roundVal = getCleanText(row.cells[1]);
+        const subjectVal = getCleanText(row.cells[2]);
+        const typeRaw = getCleanText(row.cells[3]);
+        const typeVal = /^\d+$/.test(typeRaw) ? parseInt(typeRaw, 10) : typeRaw;
+        const problemVal = getCleanText(row.cells[6]);
+
+        result.push({
+          '회차': roundVal,
+          '종목': subjectVal,
+          '유형': typeVal,
+          '문제': problemVal
+        });
+      });
+
+      return result;
+    }
+
+    function exportToExcel() {
+      if (typeof XLSX === 'undefined') {
+        showToast('엑셀 라이브러리(SheetJS)를 불러오지 못했습니다.');
+        return;
+      }
+
+      const data = getExportableRowsData();
+      if (data.length === 0) {
+        showToast('저장할 데이터가 없습니다.');
+        return;
+      }
+
+      try {
+        const ws = XLSX.utils.json_to_sheet(data, { header: ['회차', '종목', '유형', '문제'] });
+
+        // 엑셀 열 너비 설정
+        ws['!cols'] = [
+          { wch: 15 },
+          { wch: 10 },
+          { wch: 8 },
+          { wch: 95 }
+        ];
+
+        const wb = XLSX.utils.book_new();
+        let sheetName = document.getElementById('inputSheetName').value.trim() || '모의(KPC)';
+        // 엑셀 시트명 금지 문자 제거 및 31자 제한
+        sheetName = sheetName.replace(/[\\\/\?\*\[\]:]/g, '').slice(0, 31) || '기출문제';
+        XLSX.utils.book_append_sheet(wb, ws, sheetName);
+
+        const now = new Date();
+        const yyyy = now.getFullYear();
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        const dd = String(now.getDate()).padStart(2, '0');
+        const filename = `기출문제_변환_${yyyy}-${mm}-${dd}.xlsx`;
+
+        XLSX.writeFile(wb, filename);
+        showToast(`엑셀 파일(${filename})이 저장되었습니다.`);
+      } catch (err) {
+        console.error(err);
+        showToast('엑셀 파일 생성 중 오류가 발생했습니다.');
+      }
+    }
+
+    function exportToJSON() {
+      const data = getExportableRowsData();
+      if (data.length === 0) {
+        showToast('저장할 데이터가 없습니다.');
+        return;
+      }
+
+      const jsonString = JSON.stringify(data, null, 2);
+      const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+
+      const now = new Date();
+      const timestamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `기출문제_변환_${timestamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      showToast('JSON 파일이 저장되었습니다.');
+    }
+
+    // --- 8. 화면 전환 & 컬럼 표시/숨김 ---
+    function toggleColumnMenu(e) {
+      e.stopPropagation();
+      document.getElementById('columnMenu').classList.toggle('hidden');
+    }
+
+    function toggleColumn(colIndex, isChecked) {
+      const table = document.getElementById('targetTable');
+      const th = table.querySelector(`thead tr th:nth-child(${colIndex + 1})`);
+      if (th) th.classList.toggle('hidden-col', !isChecked);
+
+      const tbody = document.getElementById('tableBody');
+      Array.from(tbody.rows).forEach(row => {
+        const td = row.cells[colIndex];
+        if (td) td.classList.toggle('hidden-col', !isChecked);
+      });
+    }
+
+    function resetColumns() {
+      document.querySelectorAll('#columnMenu input[type="checkbox"]').forEach(cb => cb.checked = true);
+      document.querySelectorAll('#targetTable th').forEach(th => th.classList.remove('hidden-col'));
+    }
+
+    function switchToInput() {
+      document.getElementById('panelInput').classList.remove('hidden');
+      document.getElementById('panelOutput').classList.add('hidden');
+      document.getElementById('btnOpenFile').classList.remove('hidden');
+      document.getElementById('btnOpenExcel').classList.remove('hidden');
+      document.getElementById('btnLoadSample').classList.remove('hidden');
+      document.getElementById('btnSubmit').classList.remove('hidden');
+
+      document.getElementById('colMenuWrapper').classList.add('hidden');
+      document.getElementById('btnBack').classList.add('hidden');
+      document.getElementById('btnCrop').classList.add('hidden');
+      document.getElementById('btnExportJson').classList.add('hidden');
+      document.getElementById('btnExportExcel').classList.add('hidden');
+    }
+
+    function switchToOutput() {
+      document.getElementById('panelInput').classList.add('hidden');
+      document.getElementById('panelOutput').classList.remove('hidden');
+      document.getElementById('btnOpenFile').classList.add('hidden');
+      document.getElementById('btnOpenExcel').classList.add('hidden');
+      document.getElementById('btnLoadSample').classList.add('hidden');
+      document.getElementById('btnSubmit').classList.add('hidden');
+
+      document.getElementById('colMenuWrapper').classList.remove('hidden');
+      document.getElementById('btnBack').classList.remove('hidden');
+      document.getElementById('btnCrop').classList.remove('hidden');
+      document.getElementById('btnExportJson').classList.remove('hidden');
+      document.getElementById('btnExportExcel').classList.remove('hidden');
+      initResizers();
+    }
+
+    function showHiddenRows() {
+      const hiddenRows = document.querySelectorAll('.hidden-row');
+      if (hiddenRows.length === 0) {
+        showToast('숨겨진 행이 없습니다.');
+        return;
+      }
+      hiddenRows.forEach(row => row.classList.remove('hidden-row'));
+      updateSummaryStats();
+      showToast('모든 숨긴 행이 해제되었습니다.');
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toastCopied');
+      toast.querySelector('span').innerText = msg;
+      toast.classList.add('show');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => toast.classList.remove('show'), 2000);
+    }
+
+    // --- 9. 테이블 인터랙션 (더블클릭 편집, 드래그 선택, 영역 자르기, 리사이저) ---
+    function highlightSelection() {
+      const table = document.getElementById('targetTable');
+      document.querySelectorAll('.selected-cell').forEach(c => c.classList.remove('selected-cell'));
+      if (!startCell || !endCell) return;
+
+      const minRow = Math.min(startCell.r, endCell.r);
+      const maxRow = Math.max(startCell.r, endCell.r);
+      const minCol = Math.min(startCell.c, endCell.c);
+      const maxCol = Math.max(startCell.c, endCell.c);
+
+      for (let r = minRow; r <= maxRow; r++) {
+        const row = table.rows[r];
+        if (!row || row.classList.contains('hidden-row') || row.classList.contains('filtered-row')) continue;
+        for (let c = minCol; c <= maxCol; c++) {
+          const cell = row.cells[c];
+          if (cell && !cell.classList.contains('hidden-col')) {
+            cell.classList.add('selected-cell');
+          }
+        }
+      }
+    }
+
+    function clearSelection() {
+      document.querySelectorAll('.selected-cell').forEach(c => c.classList.remove('selected-cell'));
+      startCell = null;
+      endCell = null;
+    }
+
+    function copySelectedArea() {
+      const table = document.getElementById('targetTable');
+      const minRow = Math.min(startCell.r, endCell.r);
+      const maxRow = Math.max(startCell.r, endCell.r);
+      const minCol = Math.min(startCell.c, endCell.c);
+      const maxCol = Math.max(startCell.c, endCell.c);
+
+      let tempHtml = '<table style="border-collapse: collapse;">';
+      let hasData = false;
+
+      for (let r = minRow; r <= maxRow; r++) {
+        const row = table.rows[r];
+        if (!row || row.classList.contains('hidden-row') || row.classList.contains('filtered-row')) continue;
+
+        let rowHtml = '<tr>';
+        let rowHasData = false;
+
+        for (let c = minCol; c <= maxCol; c++) {
+          const cell = row.cells[c];
+          if (cell && !cell.classList.contains('hidden-col')) {
+            const clone = cell.cloneNode(true);
+            const input = clone.querySelector('input');
+            if (input) input.remove();
+            rowHtml += `<td style="border: 1px solid #D1D5DB; padding: 8px;">${clone.innerHTML}</td>`;
+            rowHasData = true;
+          }
+        }
+        rowHtml += '</tr>';
+        if (rowHasData) {
+          tempHtml += rowHtml;
+          hasData = true;
+        }
+      }
+      tempHtml += '</table>';
+
+      if (!hasData) return;
+
+      const tempDiv = document.createElement('div');
+      tempDiv.contentEditable = true;
+      tempDiv.style.position = 'fixed';
+      tempDiv.style.opacity = '0';
+      tempDiv.innerHTML = tempHtml;
+      document.body.appendChild(tempDiv);
+      tempDiv.focus();
+      document.execCommand('selectAll');
+      document.execCommand('copy');
+      tempDiv.remove();
+      showToast('드래그한 표 영역이 복사되었습니다.');
+    }
+
+    function applySelectionToPreview() {
+      if (!startCell || !endCell || (startCell.r === endCell.r && startCell.c === endCell.c)) {
+        showToast('먼저 남기고 싶은 표 영역을 마우스 드래그로 선택해주세요.');
+        return;
+      }
+
+      const table = document.getElementById('targetTable');
+      const minRow = Math.min(startCell.r, endCell.r);
+      const maxRow = Math.max(startCell.r, endCell.r);
+      const minCol = Math.min(startCell.c, endCell.c);
+      const maxCol = Math.max(startCell.c, endCell.c);
+
+      for (let r = table.rows.length - 1; r >= 0; r--) {
+        if (r < minRow || r > maxRow) {
+          table.deleteRow(r);
+        } else {
+          const row = table.rows[r];
+          for (let c = row.cells.length - 1; c >= 0; c--) {
+            if (c < minCol || c > maxCol) {
+              row.deleteCell(c);
+            }
+          }
+        }
+      }
+      clearSelection();
+      initResizers();
+      updateSummaryStats();
+      showToast('선택한 영역만 남기고 잘라냈습니다.');
+    }
+
+    function initResizers() {
+      const table = document.getElementById('targetTable');
+      table.querySelectorAll('.resizer').forEach(el => el.remove());
+
+      const cols = table.querySelectorAll('th');
+      cols.forEach(col => {
+        const resizer = document.createElement('div');
+        resizer.classList.add('resizer');
+        col.appendChild(resizer);
+        createResizableColumn(col, resizer);
+      });
+    }
+
+    function createResizableColumn(col, resizer) {
+      let x = 0;
+      let w = 0;
+
+      const mouseDownHandler = (e) => {
+        e.stopPropagation();
+        x = e.clientX;
+        w = parseInt(window.getComputedStyle(col).width, 10);
+        document.addEventListener('mousemove', mouseMoveHandler);
+        document.addEventListener('mouseup', mouseUpHandler);
+        resizer.classList.add('resizing');
+      };
+
+      const mouseMoveHandler = (e) => {
+        const dx = e.clientX - x;
+        col.style.width = `${Math.max(40, w + dx)}px`;
+      };
+
+      const mouseUpHandler = () => {
+        resizer.classList.remove('resizing');
+        document.removeEventListener('mousemove', mouseMoveHandler);
+        document.removeEventListener('mouseup', mouseUpHandler);
+      };
+
+      resizer.addEventListener('mousedown', mouseDownHandler);
+    }
+
+    // --- 10. DOM 이벤트 바인딩 ---
+    document.addEventListener('DOMContentLoaded', () => {
+      const txtSource = document.getElementById('txtSource');
+      const table = document.getElementById('targetTable');
+      const tbody = document.getElementById('tableBody');
+
+      // 붙여넣기 후 조판부호 유지
+      txtSource.addEventListener('paste', () => {
+        setTimeout(() => {
+          if (document.getElementById('chkShowMarks').checked) applyMarks();
+        }, 10);
+      });
+
+      // 드래그 앤 드롭 .txt / .xlsx 업로드
+      txtSource.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        txtSource.classList.add('drag-over');
+      });
+      txtSource.addEventListener('dragleave', () => {
+        txtSource.classList.remove('drag-over');
+      });
+      txtSource.addEventListener('drop', (e) => {
+        e.preventDefault();
+        txtSource.classList.remove('drag-over');
+        const file = e.dataTransfer.files[0];
+        if (!file) return;
+        if (/\.(xlsx|xls)$/i.test(file.name)) {
+          readExcelFile(file);
+        } else {
+          readTextFile(file);
+        }
+      });
+
+      // 드롭다운 외부 클릭 시 닫기
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('.dropdown-wrapper')) {
+          document.getElementById('columnMenu').classList.add('hidden');
+        }
+      });
+
+      // 테이블 클릭 (행 숨기기)
+      tbody.addEventListener('click', (e) => {
+        if (e.target.classList.contains('row-checkbox')) {
+          if (e.target.checked) {
+            e.target.closest('tr').classList.add('hidden-row');
+            e.target.checked = false;
+            updateSummaryStats();
+          }
+        }
+      });
+
+      // 테이블 더블클릭 인라인 편집 & 실시간 검수 재평가
+      tbody.addEventListener('dblclick', (e) => {
+        const td = e.target.closest('td');
+        if (!td || ![1, 2, 3, 6].includes(td.cellIndex)) return;
+
+        td.contentEditable = 'true';
+        td.focus();
+
+        const onBlur = () => {
+          td.contentEditable = 'false';
+          td.removeEventListener('blur', onBlur);
+
+          const tr = td.closest('tr');
+          const uid = parseInt(tr.dataset.uid, 10);
+          const item = parsedItems.find(it => it.uid === uid);
+
+          const tempDiv = document.createElement('div');
+          tempDiv.innerHTML = td.innerHTML.replace(/<br\s*\/?>/gi, '\n');
+          const newText = tempDiv.innerText.trim();
+
+          if (item) {
+            if (td.cellIndex === 1) item.round = newText;
+            else if (td.cellIndex === 2) {
+              item.subject = newText;
+              tr.dataset.subject = newText;
+            } else if (td.cellIndex === 3) {
+              item.type = /^\d+$/.test(newText) ? parseInt(newText, 10) : newText;
+            } else if (td.cellIndex === 6) {
+              item.problem = newText;
+              item.status = evaluateProblemStatus(newText);
+              tr.dataset.hasIssue = item.status.hasIssue ? 'true' : 'false';
+              tr.classList.toggle('issue-row', item.status.hasIssue);
+              tr.cells[5].innerHTML = renderStatusBadgeHtml(item.status);
+            }
+          }
+          updateSummaryStats();
+        };
+
+        td.addEventListener('blur', onBlur);
+      });
+
+      // 드래그 범위 선택
+      table.addEventListener('mousedown', (e) => {
+        if (e.target.classList.contains('resizer') || e.target.tagName === 'INPUT' || e.target.isContentEditable) return;
+        const cell = e.target.closest('td, th');
+        if (!cell) return;
+
+        isSelecting = true;
+        document.body.classList.add('selecting');
+        startCell = { r: cell.parentElement.rowIndex, c: cell.cellIndex };
+        endCell = startCell;
+        highlightSelection();
+      });
+
+      table.addEventListener('mouseover', (e) => {
+        if (!isSelecting) return;
+        const cell = e.target.closest('td, th');
+        if (!cell) return;
+
+        endCell = { r: cell.parentElement.rowIndex, c: cell.cellIndex };
+        highlightSelection();
+      });
+
+      window.addEventListener('mouseup', (e) => {
+        if (isSelecting) {
+          isSelecting = false;
+          document.body.classList.remove('selecting');
+          if (startCell && endCell && (startCell.r !== endCell.r || startCell.c !== endCell.c)) {
+            copySelectedArea();
+          }
+        } else {
+          if (!e.target.closest('#targetTable') && !e.target.closest('.actions')) {
+            clearSelection();
+          }
+        }
+      });
+    });
+  </script>
+</body>
+</html>

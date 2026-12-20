@@ -47,33 +47,333 @@
 <div class="workspace">
     <aside class="sidebar">
         <div class="sidebar-title">CCE 점검 메뉴</div>
-        <div class="nav-item active" data-target="tab-cce-overview"><i class="fas fa-clipboard-check"></i> CCE 관리</div>
+        <div class="nav-item active" data-target="tab-cce-create"><i class="fas fa-edit"></i> CCE 작성</div>
+        <div class="nav-item" data-target="tab-cce-aggregate"><i class="fas fa-chart-bar"></i> CCE 집계</div>
     </aside>
 
     <main class="main-content">
-        <div id="tab-cce-overview" class="tab-pane active">
+        <!-- ===================== 탭 1: CCE 작성 ===================== -->
+        <div id="tab-cce-create" class="tab-pane active">
             <div class="page-header">
-                <h1 class="page-title"><i class="fas fa-clipboard-check"></i> CCE 관리</h1>
+                <h1 class="page-title"><i class="fas fa-edit"></i> CCE 작성</h1>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <input type="file" id="excel-upload-cce" accept=".xlsx, .xls" style="display: none;">
+                    <button class="btn btn-danger btn-edit-only" onclick="clearCceCreatePage()"><i class="fas fa-trash-alt"></i> 초기화</button>
+                    <button class="btn btn-secondary" onclick="downloadCceTemplate()"><i class="fas fa-download"></i> 양식 다운로드</button>
+                    <button class="btn btn-secondary btn-edit-only" onclick="triggerCceUpload('replace')"><i class="fas fa-upload"></i> 엑셀 업로드(덮어쓰기)</button>
+                    <button class="btn btn-secondary btn-edit-only" onclick="triggerCceUpload('merge')"><i class="fas fa-file-import"></i> 엑셀 병합(항목코드)</button>
+                    <button class="btn btn-accent" onclick="exportCceCreateExcel(false)"><i class="fas fa-file-excel"></i> 엑셀 저장 (현재)</button>
+                    <button class="btn btn-primary" onclick="exportCceCreateExcel(true)"><i class="fas fa-file-excel"></i> 엑셀 저장 (전체)</button>
+                    <button class="btn btn-secondary" onclick="printCceCreate()"><i class="fas fa-print"></i> 출력</button>
+                </div>
             </div>
+
             <div class="paper-sheet">
-                <div class="cce-placeholder-card">
-                    <div class="cce-placeholder-icon">
-                        <i class="fas fa-clipboard-check"></i>
+                <!-- 월(페이지) 관리 바 -->
+                <div class="cce-toolbar-row no-print">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span class="cce-filter-label"><i class="fas fa-calendar-alt"></i> 점검 월(페이지):</span>
+                        <select id="cce-page-selector" class="input-modern" style="width: 190px; cursor: pointer;" onchange="onCcePageChange()"></select>
+                        <button class="btn btn-secondary btn-edit-only" onclick="addCcePage()" title="새 월/페이지 추가"><i class="fas fa-plus"></i> 월 추가</button>
+                        <button class="btn btn-secondary btn-edit-only" onclick="openCcePageManagerModal()" title="페이지 이름 변경 및 삭제"><i class="fas fa-layer-group"></i> 관리</button>
+                        <div id="cce-create-stats" style="display:inline-flex; align-items:center; flex-wrap:wrap; margin-left:15px; font-size:14px; font-weight:600; color:var(--text-sub); gap:10px;">
+                            <span>
+                                전체 : <span id="cce-stat-total" style="color:var(--accent); font-size:16px; margin-left:5px; margin-right:2px;">0</span> 건
+                            </span>
+                            <span style="color:var(--border);">|</span>
+                            <span>
+                                양호 : <span id="cce-stat-good" style="color:#15803d; font-size:16px; margin-left:5px; margin-right:2px;">0</span> 건
+                            </span>
+                            <span style="color:var(--border);">|</span>
+                            <span>
+                                취약 : <span id="cce-stat-vuln" style="color:#f97316; font-size:16px; margin-left:5px; margin-right:2px;">0</span> 건
+                            </span>
+                            <span style="color:var(--border);">|</span>
+                            <span>
+                                N/A·기타 : <span id="cce-stat-na" style="color:#64748b; font-size:16px; margin-left:5px; margin-right:2px;">0</span> 건
+                            </span>
+                            <span style="color:var(--border);">|</span>
+                            <span>
+                                조치율 : <span id="cce-stat-rate" style="color:var(--accent); font-size:16px; margin-left:5px;">0%</span>
+                            </span>
+                        </div>
                     </div>
-                    <h2>CCE 점검 페이지 준비 중</h2>
-                    <p>
-                        CCE(보안 설정 취약점) 점검 양식 및 항목 포맷이 확정되면 이 페이지에 메뉴와 기능이 추가될 예정입니다.<br>
-                        상단 헤더의 <strong>유지보수</strong> / <strong>CVE</strong> 버튼으로 기존 기능을 바로 이용하실 수 있습니다.
-                    </p>
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <button class="btn btn-secondary btn-edit-only" onclick="addCceRow()"><i class="fas fa-plus-circle"></i> 행 추가</button>
+                    </div>
+                </div>
+
+                <!-- 필터 바 -->
+                <div class="search-bar no-print" style="background: #f8fafc; padding: 14px 16px; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px;">
+                    <div class="cce-filter-group">
+                        <span class="cce-filter-label">정보보호시스템:</span>
+                        <select id="cce-filter-system" class="input-modern" style="width: 170px; cursor: pointer;" onchange="onCceSystemFilterChange()">
+                            <option value="ALL">전체 시스템</option>
+                        </select>
+                    </div>
+                    <div class="cce-filter-group">
+                        <span class="cce-filter-label">세부내역:</span>
+                        <select id="cce-filter-detail" class="input-modern" style="width: 160px; cursor: pointer;" onchange="applyCceCreateFilters()">
+                            <option value="ALL">전체 세부내역</option>
+                        </select>
+                    </div>
+                    <div class="cce-filter-group">
+                        <span class="cce-filter-label">위험도:</span>
+                        <select id="cce-filter-risk" class="input-modern" style="width: 100px; cursor: pointer;" onchange="applyCceCreateFilters()">
+                            <option value="ALL">전체</option>
+                            <option value="상">상</option>
+                            <option value="중">중</option>
+                            <option value="하">하</option>
+                        </select>
+                    </div>
+                    <div class="cce-filter-group">
+                        <span class="cce-filter-label">조치결과:</span>
+                        <select id="cce-filter-result" class="input-modern" style="width: 120px; cursor: pointer;" onchange="applyCceCreateFilters()">
+                            <option value="ALL">전체</option>
+                            <option value="양호">양호</option>
+                            <option value="취약">취약</option>
+                            <option value="N/A">N/A</option>
+                            <option value="예외">예외</option>
+                            <option value="-">미조치(-)</option>
+                        </select>
+                    </div>
+                    <div class="cce-filter-group">
+                        <input type="text" id="cce-filter-keyword" class="input-modern" style="width: 190px;" placeholder="항목코드, 항목명, 대상 검색..." oninput="applyCceCreateFilters()">
+                    </div>
+                    <label class="cce-vuln-toggle">
+                        <input type="checkbox" id="cce-filter-vuln-only" onchange="applyCceCreateFilters()">
+                        <span>취약 항목만 보기</span>
+                    </label>
+                    <button class="btn btn-secondary" onclick="resetCceCreateFilters()" style="height: 34px; padding: 0 12px;"><i class="fas fa-undo"></i> 초기화</button>
+                    <div class="cce-col-picker-wrap">
+                        <button type="button" class="btn btn-secondary" onclick="toggleCceColPicker('create', event)" style="height: 34px; padding: 0 12px;"><i class="fas fa-columns"></i> 컬럼 표시</button>
+                        <div id="cce-col-picker-create" class="cce-col-picker-panel" style="display:none;"></div>
+                    </div>
+                </div>
+
+                <!-- 상단 가로 스크롤 동기화 바 -->
+                <div class="top-scrollbar-wrapper no-print" id="cce-create-top-scroll" style="overflow-x: auto; width: 100%; margin-bottom: 5px;">
+                    <div id="cce-create-top-scroll-content" style="height: 1px;"></div>
+                </div>
+
+                <!-- CCE 작성 테이블 (변경 양식 19개 컬럼 반영) -->
+                <div id="cce-create-table-wrapper" class="table-wrapper" style="overflow-x: auto;">
+                    <table id="cce-create-table" class="data-table cce-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 44px;">No</th>
+                                <th style="min-width: 135px;">정보보호시스템</th>
+                                <th style="min-width: 120px;">세부내역</th>
+                                <th style="min-width: 80px;">OS</th>
+                                <th style="min-width: 80px;">유형</th>
+                                <th style="min-width: 100px;">진단대상</th>
+                                <th style="min-width: 90px;">태그명</th>
+                                <th style="min-width: 68px;">위험도</th>
+                                <th style="min-width: 95px;">항목코드</th>
+                                <th style="min-width: 100px;">분류명</th>
+                                <th style="min-width: 185px;">항목명</th>
+                                <th style="min-width: 85px;">진단결과</th>
+                                <th style="min-width: 85px;">조치결과</th>
+                                <th style="min-width: 85px;">현재결과</th>
+                                <th style="min-width: 155px;">진단 기준</th>
+                                <th style="min-width: 155px;">진단현황</th>
+                                <th style="min-width: 155px;">조치방법</th>
+                                <th style="min-width: 115px;">조치 기한</th>
+                                <th style="min-width: 110px;">조치 요청</th>
+                                <th style="min-width: 100px;">결재 요청자</th>
+                                <th class="no-print btn-edit-only" style="width: 60px;">관리</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cce-create-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===================== 탭 2: CCE 집계 ===================== -->
+        <div id="tab-cce-aggregate" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-chart-bar"></i> CCE 집계</h1>
+                <div style="display: flex; gap: 10px;">
+                    <button class="btn btn-accent" onclick="exportCceAggregateExcel()"><i class="fas fa-file-excel"></i> 엑셀 저장</button>
+                    <button class="btn btn-secondary" onclick="printCceAggregate()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+
+            <div class="paper-sheet">
+                <div class="search-bar no-print" style="background: #f8fafc; padding: 14px 16px; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 14px;">
+                    <div class="cce-filter-group">
+                        <span class="cce-filter-label">대상 월:</span>
+                        <select id="cce-agg-month-filter" class="input-modern" style="width: 170px; cursor: pointer;" onchange="onCceAggMonthChange()"></select>
+                    </div>
+                    <div class="cce-filter-group">
+                        <span class="cce-filter-label">정보보호시스템:</span>
+                        <select id="cce-agg-system-filter" class="input-modern" style="width: 180px; cursor: pointer;" onchange="onCceAggSystemChange()">
+                            <option value="ALL">전체 시스템</option>
+                        </select>
+                    </div>
+                    <div class="cce-filter-group">
+                        <span class="cce-filter-label">세부내역:</span>
+                        <select id="cce-agg-detail-filter" class="input-modern" style="width: 170px; cursor: pointer;" onchange="renderCceAggregateTable()">
+                            <option value="ALL">전체 세부내역</option>
+                        </select>
+                    </div>
+                    <div class="cce-filter-group">
+                        <span class="cce-filter-label">위험도:</span>
+                        <select id="cce-agg-risk-filter" class="input-modern" style="width: 95px; cursor: pointer;" onchange="renderCceAggregateTable()">
+                            <option value="ALL">전체</option>
+                            <option value="상">상</option>
+                            <option value="중">중</option>
+                            <option value="하">하</option>
+                        </select>
+                    </div>
+                    <div class="cce-filter-group">
+                        <span class="cce-filter-label">조치결과:</span>
+                        <select id="cce-agg-result-filter" class="input-modern" style="width: 120px; cursor: pointer;" onchange="renderCceAggregateTable()">
+                            <option value="ALL">전체</option>
+                            <option value="양호">양호</option>
+                            <option value="취약">취약</option>
+                            <option value="N/A">N/A</option>
+                            <option value="예외">예외</option>
+                            <option value="-">미조치(-)</option>
+                        </select>
+                    </div>
+                    <div class="cce-filter-group">
+                        <input type="text" id="cce-agg-keyword" class="input-modern" style="width: 180px;" placeholder="항목코드, 항목명 검색..." oninput="renderCceAggregateTable()">
+                    </div>
+                    <div class="cce-col-picker-wrap">
+                        <button type="button" class="btn btn-secondary" onclick="toggleCceColPicker('agg', event)" style="height: 34px; padding: 0 12px;"><i class="fas fa-columns"></i> 컬럼 표시</button>
+                        <div id="cce-col-picker-agg" class="cce-col-picker-panel" style="display:none;"></div>
+                    </div>
+                </div>
+
+                <!-- 집계 통계 카드 -->
+                <div class="cce-stats-grid no-print">
+                    <div class="cce-stat-card">
+                        <div class="cce-stat-label">집계 건수</div>
+                        <div class="cce-stat-value" id="cce-agg-total">0</div>
+                    </div>
+                    <div class="cce-stat-card stat-good">
+                        <div class="cce-stat-label">양호</div>
+                        <div class="cce-stat-value" id="cce-agg-good">0</div>
+                    </div>
+                    <div class="cce-stat-card stat-vuln">
+                        <div class="cce-stat-label">취약 / 미조치</div>
+                        <div class="cce-stat-value" id="cce-agg-vuln">0</div>
+                    </div>
+                    <div class="cce-stat-card stat-na">
+                        <div class="cce-stat-label">N/A · 예외</div>
+                        <div class="cce-stat-value" id="cce-agg-na">0</div>
+                    </div>
+                    <div class="cce-stat-card stat-rate">
+                        <div class="cce-stat-label">조치율</div>
+                        <div class="cce-stat-value" id="cce-agg-rate">0%</div>
+                    </div>
+                </div>
+
+                <div class="top-scrollbar-wrapper no-print" id="cce-agg-top-scroll" style="overflow-x: auto; width: 100%; margin-bottom: 5px;">
+                    <div id="cce-agg-top-scroll-content" style="height: 1px;"></div>
+                </div>
+
+                <div id="cce-agg-table-wrapper" class="table-wrapper" style="overflow-x: auto;">
+                    <table id="cce-agg-table" class="data-table cce-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 48px;">No</th>
+                                <th style="min-width: 140px;">정보보호시스템</th>
+                                <th style="min-width: 130px;">세부내역</th>
+                                <th style="min-width: 85px;">OS</th>
+                                <th style="min-width: 85px;">유형</th>
+                                <th style="min-width: 110px;">진단대상</th>
+                                <th style="min-width: 72px;">위험도</th>
+                                <th style="min-width: 100px;">항목코드</th>
+                                <th style="min-width: 110px;">분류명</th>
+                                <th style="min-width: 220px;">항목명</th>
+                                <th style="min-width: 90px;">조치결과</th>
+                                <th style="min-width: 115px;">조치기한</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cce-agg-tbody"></tbody>
+                    </table>
                 </div>
             </div>
         </div>
     </main>
 </div>
 
+<!-- 긴 텍스트 상세 보기 / 편집 모달 -->
+<div id="cce-detail-modal" class="modal-overlay" onclick="if(event.target === this) closeCceDetailModal();">
+    <div class="modal-content" style="max-width: 780px; width: 92%;">
+        <div class="modal-header">
+            <h3 id="cce-detail-modal-title"><i class="fas fa-file-alt"></i> 상세 내용</h3>
+            <div class="modal-close" onclick="closeCceDetailModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <textarea id="cce-detail-modal-textarea" class="input-modern" style="width: 100%; min-height: 360px; padding: 12px; font-family: var(--font-ui); font-size: 14px; line-height: 1.65; color: #1e293b; resize: vertical;"></textarea>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeCceDetailModal()">닫기</button>
+            <button class="btn btn-primary btn-edit-only" id="cce-detail-modal-save" onclick="saveCceDetailModal()"><i class="fas fa-check"></i> 적용</button>
+        </div>
+    </div>
+</div>
+
+<!-- CCE 새 페이지(월) 생성 모달 -->
+<div class="modal-overlay" id="cce-page-create-modal" onclick="if(event.target === this) closeCcePageCreateModal();">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-plus"></i> 새 CCE 페이지 생성</h3>
+            <div class="modal-close" onclick="closeCcePageCreateModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>새 페이지 이름</label>
+                <input type="text" id="new-cce-page-name" placeholder="예: 2026년 11월" onkeydown="if(event.key === 'Enter') confirmAddCcePage();">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeCcePageCreateModal()">취소</button>
+            <button class="btn btn-primary" onclick="confirmAddCcePage()"><i class="fas fa-save"></i> 생성</button>
+        </div>
+    </div>
+</div>
+
+<!-- CCE 페이지 정리(관리) 모달 -->
+<div class="modal-overlay" id="cce-page-manager-modal" onclick="if(event.target === this) closeCcePageManagerModal();">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-layer-group"></i> CCE 페이지 정리</h3>
+            <div class="modal-close" onclick="closeCcePageManagerModal()"><i class="fas fa-times"></i></div>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>관리할 페이지 선택</label>
+                <select id="manage-cce-page-selector" onchange="document.getElementById('manage-cce-page-name').value = this.value;"></select>
+            </div>
+            <div class="form-group">
+                <label>페이지 이름 변경</label>
+                <input type="text" id="manage-cce-page-name" placeholder="새로운 페이지명 입력" onkeydown="if(event.key === 'Enter') renameSelectedCcePage();">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-danger" onclick="deleteSelectedCcePage()" style="margin-right:auto;"><i class="fas fa-trash"></i> 삭제</button>
+            <button class="btn btn-secondary" onclick="closeCcePageManagerModal()">취소</button>
+            <button class="btn btn-primary" onclick="renameSelectedCcePage()"><i class="fas fa-save"></i> 명칭 수정</button>
+        </div>
+    </div>
+</div>
+
+<!-- 시스템명 자동완성 datalist -->
+<datalist id="cce-system-datalist"></datalist>
+
+<!-- 전용 출력 컨테이너 -->
+<div id="cce-print-container"></div>
+
 <div id="toast"><i class="fas fa-check-circle"></i> <span id="toast-msg"></span></div>
 
 <script src="js/common.js"></script>
+<script src="js/cce-create.js"></script>
+<script src="js/cce-aggregate.js"></script>
 <script src="js/cce-app.js"></script>
 </body>
 </html>
