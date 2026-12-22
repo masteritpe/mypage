@@ -52,14 +52,27 @@
     ::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 10px; }
     ::-webkit-scrollbar-thumb:hover { background: #a1a1aa; }
 
-    .header-area { display: flex; justify-content: space-between; align-items: center; padding: 20px 24px 16px 24px; flex-shrink: 0; gap: 16px; transition: all 0.4s ease; }
+    .header-area { display: flex; justify-content: space-between; align-items: center; padding: 20px 24px 16px 24px; flex-shrink: 0; gap: 16px; transition: all 0.4s ease; width: 100%; min-width: 0; }
     
+    .tabs-wrapper {
+        display: flex; align-items: center; flex: 1; min-width: 0; gap: 4px;
+        background: rgba(0,0,0,0.04); padding: 4px; border-radius: var(--radius-pill);
+        border: 1px solid rgba(0,0,0,0.02); position: relative;
+    }
     .tabs-container { 
         display: flex; gap: 4px; overflow-x: auto; flex: 1; min-width: 0; 
-        background: rgba(0,0,0,0.04); padding: 4px; border-radius: var(--radius-pill); 
-        border: 1px solid rgba(0,0,0,0.02);
+        border-radius: var(--radius-pill);
     }
     .tabs-container::-webkit-scrollbar { display: none; }
+    .tab-scroll-btn {
+        width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border-light);
+        background: var(--surface-1); color: var(--text-sub); cursor: pointer;
+        display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+        font-size: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.06); transition: all 0.2s ease;
+    }
+    .tab-scroll-btn:hover { color: var(--accent-color); border-color: var(--border-hover); background: var(--surface-2); }
+    .tab-scroll-btn.hidden { display: none; }
+
     .tab-btn { 
         padding: 10px 24px; background: transparent; color: var(--text-sub); 
         border: none; border-radius: var(--radius-pill); cursor: pointer; 
@@ -254,7 +267,11 @@
 <body>
 
 <div class="header-area">
-    <div class="tabs-container" id="domain-tabs"></div>
+    <div class="tabs-wrapper">
+        <button class="tab-scroll-btn hidden" id="tabs-scroll-left" title="이전 도메인 보기"><i class="fas fa-chevron-left"></i></button>
+        <div class="tabs-container" id="domain-tabs"></div>
+        <button class="tab-scroll-btn hidden" id="tabs-scroll-right" title="다음 도메인 보기"><i class="fas fa-chevron-right"></i></button>
+    </div>
     <button class="exit-btn" onclick="window.location.href='5Rchecklist.html'"><i class="fas fa-sign-out-alt"></i> 에디터 복귀</button>
 </div>
 
@@ -330,7 +347,7 @@
 </div>
 
 <div id="image-modal" class="image-modal">
-    <span class="modal-close" id="modal-close">&times;</span>
+    <span class="modal-close" id="modal-close">×</span>
     <img id="modal-image" src="" alt="확대된 이미지">
 </div>
 
@@ -415,7 +432,7 @@
   const escMap={'&':'&','<':'<','>':'>','"':'"', "'":'\''};
   const esc=(s)=>String(s??'').replace(/[&<>"']/g,ch=>escMap[ch]);
   const escapeRegExp=(str)=>str.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-  const htmlDecode=(s)=>String(s).replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
+  const htmlDecode=(s)=>String(s).replace(/</g,'<').replace(/>/g,'>').replace(/&/g,'&').replace(/"/g,'"').replace(/'/g,"'");
   function nextDomainSeq(domain){
     const d=(domain||'').trim();
     const maxSeq=state.items.filter(it=>(it.domain||'').trim()===d)
@@ -549,6 +566,8 @@
     let startTime = 0;
 
     const $tabs = document.getElementById('domain-tabs');
+    const $btnTabsLeft = document.getElementById('tabs-scroll-left');
+    const $btnTabsRight = document.getElementById('tabs-scroll-right');
     const $list = document.getElementById('topic-list');
     const $checkAll = document.getElementById('check-all');
     const $screenContent = document.getElementById('screen-content');
@@ -569,6 +588,30 @@
     const $imageModal = document.getElementById('image-modal');
     const $modalImage = document.getElementById('modal-image');
     const $modalClose = document.getElementById('modal-close');
+
+    function updateTabScrollButtons() {
+        const hasOverflow = $tabs.scrollWidth > $tabs.clientWidth + 1;
+        if (!hasOverflow) {
+            $btnTabsLeft.classList.add('hidden');
+            $btnTabsRight.classList.add('hidden');
+            return;
+        }
+        $btnTabsLeft.classList.toggle('hidden', $tabs.scrollLeft <= 1);
+        $btnTabsRight.classList.toggle('hidden', $tabs.scrollLeft + $tabs.clientWidth >= $tabs.scrollWidth - 1);
+    }
+
+    $btnTabsLeft.onclick = () => {
+        const step = Math.max(200, $tabs.clientWidth * 0.6);
+        $tabs.scrollBy({ left: -step, behavior: 'smooth' });
+    };
+
+    $btnTabsRight.onclick = () => {
+        const step = Math.max(200, $tabs.clientWidth * 0.6);
+        $tabs.scrollBy({ left: step, behavior: 'smooth' });
+    };
+
+    $tabs.addEventListener('scroll', updateTabScrollButtons);
+    window.addEventListener('resize', updateTabScrollButtons);
 
     function openModal(src) {
         $modalImage.src = src;
@@ -606,17 +649,32 @@
     }
 
     function renderTabs() {
+        const prevScrollLeft = $tabs.scrollLeft;
         const domains = [...new Set(allItems.map(x => x.domain))].filter(Boolean);
         $tabs.innerHTML = '';
-        if(domains.length === 0) return $tabs.innerHTML = '<div style="color:var(--text-muted); padding:10px;">데이터 없음</div>';
+        if(domains.length === 0) {
+            $tabs.innerHTML = '<div style="color:var(--text-muted); padding:10px;">데이터 없음</div>';
+            updateTabScrollButtons();
+            return;
+        }
         if(!currentDomain) currentDomain = domains[0];
 
+        let activeBtn = null;
         domains.forEach(d => {
             const btn = document.createElement('button');
             btn.className = `tab-btn ${d === currentDomain ? 'active' : ''}`;
             btn.textContent = d;
             btn.onclick = () => { if(isPlaying) stopPlay(); currentDomain = d; renderTabs(); loadDomain(d); };
             $tabs.appendChild(btn);
+            if (d === currentDomain) activeBtn = btn;
+        });
+
+        $tabs.scrollLeft = prevScrollLeft;
+        requestAnimationFrame(() => {
+            if (activeBtn) {
+                activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+            }
+            updateTabScrollButtons();
         });
     }
 
