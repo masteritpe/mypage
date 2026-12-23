@@ -126,19 +126,6 @@ function getFilteredCceAggregateRows() {
             if (!hay.includes(keyword)) return false;
         }
         return true;
-    }).sort((a, b) => {
-        const sysA = (a.system || a.solution || '').trim();
-        const sysB = (b.system || b.solution || '').trim();
-        const rSysA = getCceSystemRank(sysA);
-        const rSysB = getCceSystemRank(sysB);
-        if (rSysA !== rSysB) return rSysA - rSysB;
-        if (sysA !== sysB) return sysA.localeCompare(sysB, 'ko', { numeric: true });
-        const detA = (a.detail || '').trim();
-        const detB = (b.detail || '').trim();
-        const rDetA = getCceDetailRank(detA, sysA);
-        const rDetB = getCceDetailRank(detB, sysB);
-        if (rDetA !== rDetB) return rDetA - rDetB;
-        return detA.localeCompare(detB, 'ko', { numeric: true });
     });
 }
 

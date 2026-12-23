@@ -155,6 +155,9 @@ async function initializeAppLogic() {
 
     await initDB();
     await loadCceBaseSystemOrder();
+    if (typeof loadCceConvertMappings === 'function') {
+        await loadCceConvertMappings();
+    }
     applyAllCceColumnVisibility();
     window.addEventListener('resize', syncTopScrollWidth);
     await loadCceDataFromDB();
