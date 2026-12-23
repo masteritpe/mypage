@@ -17,6 +17,9 @@ let currentCcePageName = '';
 let cceRowsData = [];
 let cceUploadMode = 'replace';
 let cceModalContext = { rowIndex: -1, field: '' };
+let cceSelectedRowIndices = new Set();
+let lastCheckedCceDisplayIdx = -1;
+let showCceUnsubmittedOnly = false;
 
 function sanitizeCceFilenamePart(str) {
     return String(str || '').trim().replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ');
@@ -107,6 +110,8 @@ async function loadCcePageFromDB(pageName) {
             system: r.system || r.solution || ''
         }))
         : [];
+    cceSelectedRowIndices.clear();
+    lastCheckedCceDisplayIdx = -1;
     refreshCceCreateFilterOptions();
     renderCceCreateTable();
     applyLockState();
@@ -275,6 +280,8 @@ async function deleteSelectedCcePage() {
 async function clearCceCreatePage() {
     if (!confirm(`현재 페이지('${currentCcePageName}')의 모든 행을 초기화하시겠습니까?`)) return;
     cceRowsData = [];
+    cceSelectedRowIndices.clear();
+    lastCheckedCceDisplayIdx = -1;
     await saveCceCreateData();
     refreshCceCreateFilterOptions();
     renderCceCreateTable();
@@ -297,6 +304,8 @@ function addCceRow() {
 function deleteCceRow(index) {
     if (!confirm('해당 CCE 항목을 삭제하시겠습니까?')) return;
     cceRowsData.splice(index, 1);
+    cceSelectedRowIndices.clear();
+    lastCheckedCceDisplayIdx = -1;
     saveCceCreateData();
     refreshCceCreateFilterOptions();
     renderCceCreateTable();
@@ -355,6 +364,26 @@ function onCceSystemFilterChange() {
     applyCceCreateFilters();
 }
 
+function toggleCceUnsubmittedFilter() {
+    showCceUnsubmittedOnly = !showCceUnsubmittedOnly;
+    updateCceUnsubmittedBtnUI();
+    renderCceCreateTable();
+}
+
+function updateCceUnsubmittedBtnUI() {
+    const btn = document.getElementById('btn-cce-unsubmitted');
+    if (!btn) return;
+    if (showCceUnsubmittedOnly) {
+        btn.classList.remove('btn-secondary');
+        btn.classList.add('btn-accent');
+        btn.innerHTML = '<i class="fas fa-clock"></i> 회신 미제출 해제';
+    } else {
+        btn.classList.remove('btn-accent');
+        btn.classList.add('btn-secondary');
+        btn.innerHTML = '<i class="fas fa-clock"></i> 회신 미제출';
+    }
+}
+
 function resetCceCreateFilters(shouldRender = true) {
     ['cce-filter-system', 'cce-filter-detail', 'cce-filter-risk', 'cce-filter-result'].forEach(id => {
         const el = document.getElementById(id);
@@ -364,6 +393,10 @@ function resetCceCreateFilters(shouldRender = true) {
     if (kw) kw.value = '';
     const vo = document.getElementById('cce-filter-vuln-only');
     if (vo) vo.checked = false;
+
+    showCceUnsubmittedOnly = false;
+    updateCceUnsubmittedBtnUI();
+
     if (shouldRender) {
         updateCceDetailFilterOptions('ALL');
         renderCceCreateTable();
@@ -391,6 +424,11 @@ function getFilteredCceRows() {
             if (riskVal !== 'ALL' && (row.risk || '').trim() !== riskVal) return false;
             if (resultVal !== 'ALL' && actionRes !== resultVal) return false;
             if (vulnOnly && curRes !== '취약' && actionRes !== '취약') return false;
+            if (showCceUnsubmittedOnly) {
+                const due = (row.dueDate || '').trim();
+                const req = (row.actionRequest || '').trim();
+                if (due !== '' || req !== '') return false;
+            }
 
             if (keyword) {
                 const hay = [
@@ -435,7 +473,8 @@ function renderCceCreateTable() {
     updateCceCreateStats(filtered.map(f => f.row));
 
     if (filtered.length === 0) {
-        tbody.innerHTML = `<tr class="cce-empty-row"><td colspan="21" style="text-align:center; padding:32px; color:var(--text-sub);">표시할 CCE 점검 항목이 없습니다. [행 추가] 또는 [엑셀 업로드]를 이용해 주세요.</td></tr>`;
+        tbody.innerHTML = `<tr class="cce-empty-row"><td colspan="22" style="text-align:center; padding:32px; color:var(--text-sub);">표시할 CCE 점검 항목이 없습니다. [행 추가] 또는 [엑셀 업로드]를 이용해 주세요.</td></tr>`;
+        syncCceSelectAllCheckbox(filtered);
         setTimeout(syncTopScrollWidth, 30);
         return;
     }
@@ -443,23 +482,27 @@ function renderCceCreateTable() {
     const html = filtered.map(({ row, idx }, displayIdx) => {
         const isVuln = (row.currentResult || '').trim() === '취약' || (row.actionResult || '').trim() === '취약';
         const rowClass = isVuln ? 'unresolved' : '';
+        const isChecked = cceSelectedRowIndices.has(idx);
 
         return `
         <tr class="${rowClass}" data-row-idx="${idx}">
+            <td class="no-print btn-edit-only" style="text-align:center;">
+                <input type="checkbox" class="cce-row-chk" data-row-idx="${idx}" data-display-idx="${displayIdx}" ${isChecked ? 'checked' : ''} onclick="onCceRowCheckboxClick(event, ${idx}, ${displayIdx})" style="cursor:pointer;">
+            </td>
             <td style="text-align:center; font-weight:600;">${displayIdx + 1}</td>
-            <td><input type="text" list="cce-system-datalist" class="cce-cell-input editable-cell" value="${escapeHtmlText(row.system)}" onchange="updateCceField(${idx}, 'system', this.value, true)"></td>
-            <td><input type="text" class="cce-cell-input editable-cell" value="${escapeHtmlText(row.detail)}" onchange="updateCceField(${idx}, 'detail', this.value, true)"></td>
-            <td><input type="text" class="cce-cell-input editable-cell" value="${escapeHtmlText(row.os)}" onchange="updateCceField(${idx}, 'os', this.value, false)"></td>
-            <td><input type="text" class="cce-cell-input editable-cell" value="${escapeHtmlText(row.type)}" onchange="updateCceField(${idx}, 'type', this.value, false)"></td>
-            <td><input type="text" class="cce-cell-input editable-cell" value="${escapeHtmlText(row.target)}" onchange="updateCceField(${idx}, 'target', this.value, false)"></td>
-            <td><input type="text" class="cce-cell-input editable-cell" value="${escapeHtmlText(row.tag)}" onchange="updateCceField(${idx}, 'tag', this.value, false)"></td>
+            <td class="editable-cell" contenteditable="true" onblur="updateCceField(${idx}, 'system', this.innerText.trim(), true)">${escapeHtmlText(row.system)}</td>
+            <td class="editable-cell" contenteditable="true" onblur="updateCceField(${idx}, 'detail', this.innerText.trim(), true)">${escapeHtmlText(row.detail)}</td>
+            <td class="editable-cell" contenteditable="true" onblur="updateCceField(${idx}, 'os', this.innerText.trim(), false)">${escapeHtmlText(row.os)}</td>
+            <td class="editable-cell" contenteditable="true" onblur="updateCceField(${idx}, 'type', this.innerText.trim(), false)">${escapeHtmlText(row.type)}</td>
+            <td class="editable-cell" contenteditable="true" onblur="updateCceField(${idx}, 'target', this.innerText.trim(), false)">${escapeHtmlText(row.target)}</td>
+            <td class="editable-cell" contenteditable="true" onblur="updateCceField(${idx}, 'tag', this.innerText.trim(), false)">${escapeHtmlText(row.tag)}</td>
             <td>
                 <select class="cce-cell-select ${getCceRiskBadgeClass(row.risk)}" onchange="updateCceField(${idx}, 'risk', this.value, true)">
                     ${renderCceSelectOptions(CCE_RISK_OPTIONS, row.risk || '중')}
                 </select>
             </td>
-            <td><input type="text" class="cce-cell-input editable-cell" style="font-variant-numeric:tabular-nums; font-weight:600; text-align:center;" value="${escapeHtmlText(row.itemCode)}" onchange="updateCceField(${idx}, 'itemCode', this.value, false)"></td>
-            <td><input type="text" class="cce-cell-input editable-cell" value="${escapeHtmlText(row.category)}" onchange="updateCceField(${idx}, 'category', this.value, false)"></td>
+            <td class="editable-cell" contenteditable="true" style="font-variant-numeric:tabular-nums; font-weight:600;" onblur="updateCceField(${idx}, 'itemCode', this.innerText.trim(), false)">${escapeHtmlText(row.itemCode)}</td>
+            <td class="editable-cell" contenteditable="true" onblur="updateCceField(${idx}, 'category', this.innerText.trim(), false)">${escapeHtmlText(row.category)}</td>
             <td>
                 <div class="cce-longtext-cell" onclick="openCceDetailModal(${idx}, 'itemName', '항목명')" title="클릭하여 전체 내용 보기/편집">
                     ${renderCceLongTextPreview(row.itemName, '항목명 입력...')}
@@ -495,9 +538,9 @@ function renderCceCreateTable() {
                     ${renderCceLongTextPreview(row.remediation, '내용 입력...')}
                 </div>
             </td>
-            <td><input type="date" class="cce-cell-input editable-cell" value="${escapeHtmlText(normalizeDateForInput(row.dueDate))}" onchange="updateCceField(${idx}, 'dueDate', this.value, false)"></td>
-            <td><input type="text" class="cce-cell-input editable-cell" value="${escapeHtmlText(row.actionRequest)}" onchange="updateCceField(${idx}, 'actionRequest', this.value, false)"></td>
-            <td><input type="text" class="cce-cell-input editable-cell" value="${escapeHtmlText(row.approver)}" onchange="updateCceField(${idx}, 'approver', this.value, false)"></td>
+            <td class="editable-cell" contenteditable="true" onblur="updateCceField(${idx}, 'dueDate', this.innerText.trim(), false)">${escapeHtmlText(row.dueDate)}</td>
+            <td class="editable-cell" contenteditable="true" onblur="updateCceField(${idx}, 'actionRequest', this.innerText.trim(), false)">${escapeHtmlText(row.actionRequest)}</td>
+            <td class="editable-cell" contenteditable="true" onblur="updateCceField(${idx}, 'approver', this.innerText.trim(), false)">${escapeHtmlText(row.approver)}</td>
             <td class="no-print btn-edit-only" style="text-align:center;">
                 <button class="btn btn-danger" style="padding:4px 8px; font-size:12px;" onclick="deleteCceRow(${idx})" title="삭제"><i class="fas fa-trash"></i></button>
             </td>
@@ -505,8 +548,118 @@ function renderCceCreateTable() {
     }).join('');
 
     tbody.innerHTML = html;
+    syncCceSelectAllCheckbox(filtered);
     applyLockState();
     setTimeout(syncTopScrollWidth, 30);
+}
+
+// ==========================================
+// === 체크박스 선택 (Shift 범위 선택 포함) & 일괄적용 ===
+// ==========================================
+
+function onCceRowCheckboxClick(event, rowIdx, displayIdx) {
+    const checked = event.target.checked;
+    const checkboxes = Array.from(document.querySelectorAll('#cce-create-tbody .cce-row-chk'));
+
+    if (event.shiftKey && lastCheckedCceDisplayIdx !== -1) {
+        const start = Math.min(lastCheckedCceDisplayIdx, displayIdx);
+        const end = Math.max(lastCheckedCceDisplayIdx, displayIdx);
+        for (let i = start; i <= end; i++) {
+            const chk = checkboxes[i];
+            if (!chk) continue;
+            chk.checked = checked;
+            const rIdx = Number(chk.dataset.rowIdx);
+            if (checked) cceSelectedRowIndices.add(rIdx);
+            else cceSelectedRowIndices.delete(rIdx);
+        }
+    } else {
+        if (checked) cceSelectedRowIndices.add(rowIdx);
+        else cceSelectedRowIndices.delete(rowIdx);
+    }
+
+    lastCheckedCceDisplayIdx = displayIdx;
+    syncCceSelectAllCheckbox();
+}
+
+function toggleAllCceRows(checked) {
+    const checkboxes = document.querySelectorAll('#cce-create-tbody .cce-row-chk');
+    checkboxes.forEach(chk => {
+        chk.checked = checked;
+        const rIdx = Number(chk.dataset.rowIdx);
+        if (checked) cceSelectedRowIndices.add(rIdx);
+        else cceSelectedRowIndices.delete(rIdx);
+    });
+    lastCheckedCceDisplayIdx = -1;
+}
+
+function syncCceSelectAllCheckbox(filteredList) {
+    const selectAll = document.getElementById('cce-select-all');
+    if (!selectAll) return;
+    const list = filteredList || getFilteredCceRows();
+    if (list.length === 0) {
+        selectAll.checked = false;
+        selectAll.indeterminate = false;
+        return;
+    }
+    const selectedCount = list.filter(f => cceSelectedRowIndices.has(f.idx)).length;
+    selectAll.checked = selectedCount === list.length;
+    selectAll.indeterminate = selectedCount > 0 && selectedCount < list.length;
+}
+
+function openCceBulkApplyModal() {
+    const visibleSelected = getFilteredCceRows().filter(f => cceSelectedRowIndices.has(f.idx));
+    if (visibleSelected.length === 0) {
+        showToast('일괄적용할 항목을 체크박스로 선택해 주세요.');
+        return;
+    }
+
+    const countEl = document.getElementById('cce-bulk-selected-count');
+    if (countEl) countEl.textContent = visibleSelected.length;
+
+    const dueInput = document.getElementById('cce-bulk-due-date');
+    const reqInput = document.getElementById('cce-bulk-action-request');
+    if (dueInput) dueInput.value = '';
+    if (reqInput) reqInput.value = '';
+
+    const modal = document.getElementById('cce-bulk-apply-modal');
+    if (modal) {
+        modal.classList.add('active');
+        setTimeout(() => { if (dueInput) dueInput.focus(); }, 50);
+    }
+}
+
+function closeCceBulkApplyModal() {
+    const modal = document.getElementById('cce-bulk-apply-modal');
+    if (modal) modal.classList.remove('active');
+}
+
+function confirmCceBulkApply() {
+    const visibleSelected = getFilteredCceRows().filter(f => cceSelectedRowIndices.has(f.idx));
+    if (visibleSelected.length === 0) {
+        closeCceBulkApplyModal();
+        return;
+    }
+
+    const dueVal = (document.getElementById('cce-bulk-due-date')?.value || '').trim();
+    const reqVal = (document.getElementById('cce-bulk-action-request')?.value || '').trim();
+
+    if (!dueVal && !reqVal) {
+        alert('조치 기한 또는 조치 요청 중 하나 이상을 입력해 주세요.');
+        return;
+    }
+
+    visibleSelected.forEach(({ idx }) => {
+        if (!cceRowsData[idx]) return;
+        if (dueVal) cceRowsData[idx].dueDate = dueVal;
+        if (reqVal) cceRowsData[idx].actionRequest = reqVal;
+    });
+
+    saveCceCreateData();
+    cceSelectedRowIndices.clear();
+    lastCheckedCceDisplayIdx = -1;
+    renderCceCreateTable();
+    closeCceBulkApplyModal();
+    showToast(`${visibleSelected.length}건에 일괄 적용되었습니다.`);
 }
 
 function normalizeDateForInput(val) {
@@ -519,6 +672,7 @@ function normalizeDateForInput(val) {
 
 function updateCceField(rowIndex, field, value, needRerender) {
     if (!cceRowsData[rowIndex]) return;
+    if ((cceRowsData[rowIndex][field] || '') === value) return;
     cceRowsData[rowIndex][field] = value;
 
     // 조치결과 변경 시 현재결과 자동 연동 (양호/N/A/예외 선택 시)
@@ -993,28 +1147,28 @@ const CCE_COL_CONFIGS = {
     create: {
         tableId: 'cce-create-table',
         panelId: 'cce-col-picker-create',
-        storageKey: 'cce_col_hidden_create_v1',
-        // 1-based nth-child index matching cce-create-table thead
+        storageKey: 'cce_col_hidden_create_v2',
+        // 1-based nth-child index matching cce-create-table thead (1: 체크박스, 2: No)
         columns: [
-            { idx: 2, key: 'system', label: '정보보호시스템', width: 16, align: 'left', core: true },
-            { idx: 3, key: 'detail', label: '세부내역', width: 14, align: 'left', core: true },
-            { idx: 4, key: 'os', label: 'OS', width: 10, align: 'center', core: true },
-            { idx: 5, key: 'type', label: '유형', width: 10, align: 'center', core: true },
-            { idx: 6, key: 'target', label: '진단대상', width: 14, align: 'left', core: true },
-            { idx: 7, key: 'tag', label: '태그명', width: 12, align: 'left', core: false },
-            { idx: 8, key: 'risk', label: '위험도', width: 9, align: 'center', core: true },
-            { idx: 9, key: 'itemCode', label: '항목코드', width: 13, align: 'center', core: true },
-            { idx: 10, key: 'category', label: '분류명', width: 14, align: 'left', core: false },
-            { idx: 11, key: 'itemName', label: '항목명', width: 28, align: 'left', core: true },
-            { idx: 12, key: 'diagResult', label: '진단결과', width: 11, align: 'center', core: false },
-            { idx: 13, key: 'actionResult', label: '조치결과', width: 11, align: 'center', core: true },
-            { idx: 14, key: 'currentResult', label: '현재결과', width: 11, align: 'center', core: true },
-            { idx: 15, key: 'criteria', label: '진단 기준', width: 42, align: 'left', longText: true, core: false },
-            { idx: 16, key: 'status', label: '진단현황', width: 42, align: 'left', longText: true, core: false },
-            { idx: 17, key: 'remediation', label: '조치방법', width: 42, align: 'left', longText: true, core: false },
-            { idx: 18, key: 'dueDate', label: '조치 기한', width: 14, align: 'center', core: true },
-            { idx: 19, key: 'actionRequest', label: '조치 요청', width: 14, align: 'left', core: false },
-            { idx: 20, key: 'approver', label: '결재 요청자', width: 14, align: 'left', core: false }
+            { idx: 3, key: 'system', label: '정보보호시스템', width: 16, align: 'left', core: true },
+            { idx: 4, key: 'detail', label: '세부내역', width: 14, align: 'left', core: true },
+            { idx: 5, key: 'os', label: 'OS', width: 10, align: 'center', core: true },
+            { idx: 6, key: 'type', label: '유형', width: 10, align: 'center', core: true },
+            { idx: 7, key: 'target', label: '진단대상', width: 14, align: 'left', core: true },
+            { idx: 8, key: 'tag', label: '태그명', width: 12, align: 'left', core: false },
+            { idx: 9, key: 'risk', label: '위험도', width: 9, align: 'center', core: true },
+            { idx: 10, key: 'itemCode', label: '항목코드', width: 13, align: 'center', core: true },
+            { idx: 11, key: 'category', label: '분류명', width: 14, align: 'left', core: false },
+            { idx: 12, key: 'itemName', label: '항목명', width: 28, align: 'left', core: true },
+            { idx: 13, key: 'diagResult', label: '진단결과', width: 11, align: 'center', core: false },
+            { idx: 14, key: 'actionResult', label: '조치결과', width: 11, align: 'center', core: true },
+            { idx: 15, key: 'currentResult', label: '현재결과', width: 11, align: 'center', core: true },
+            { idx: 16, key: 'criteria', label: '진단 기준', width: 42, align: 'left', longText: true, core: false },
+            { idx: 17, key: 'status', label: '진단현황', width: 42, align: 'left', longText: true, core: false },
+            { idx: 18, key: 'remediation', label: '조치방법', width: 42, align: 'left', longText: true, core: false },
+            { idx: 19, key: 'dueDate', label: '조치 기한', width: 14, align: 'center', core: true },
+            { idx: 20, key: 'actionRequest', label: '조치 요청', width: 14, align: 'left', core: false },
+            { idx: 21, key: 'approver', label: '결재 요청자', width: 14, align: 'left', core: false }
         ]
     },
     agg: {
@@ -1181,5 +1335,6 @@ document.addEventListener('keydown', (e) => {
         closeCceDetailModal();
         closeCcePageCreateModal();
         closeCcePageManagerModal();
+        closeCceBulkApplyModal();
     }
 });
