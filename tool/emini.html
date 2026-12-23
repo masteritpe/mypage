@@ -9,11 +9,11 @@
     <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     
+    <!-- PDF 변환 & Markdown 파서 -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-    <link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
-    <script src="https://cdn.quilljs.com/1.3.6/quill.js"></script>
-    <script src="https://unpkg.com/quill-image-resize@3.0.9/image-resize.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 
+    <!-- KaTeX 수식 렌더링 -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
@@ -23,24 +23,31 @@
         :root {
             --bg-workspace: #f1f5f9;  
             --bg-panel: #ffffff;      
-            --bg-hover: #f8fafc;      
+            --bg-sidebar: #f8fafc;
+            --bg-hover: #f1f5f9;      
             --border-light: #e2e8f0;
             --border-focus: #cbd5e1;
             
             --primary: #3b82f6;       
             --primary-hover: #2563eb;
             --primary-soft: #eff6ff;
+            --accent: #6366f1;
+            --accent-soft: #eef2ff;
             
             --text-title: #0f172a;    
             --text-main: #334155;     
             --text-sub: #64748b;      
+
+            --table-th-bg: #475569;
+            --table-th-text: #f8fafc;
+            --table-stripe: #f8fafc;
             
             --font-ui: 'Pretendard', 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
             --font-code: 'JetBrains Mono', monospace;
             
-            --size-body: 17px; /* 에디터 기본 본문 및 표 폰트 사이즈 */
-            --size-btn: 15px;
-            --size-label: 15px;
+            --editor-font-size: 16px;
+            --size-btn: 14px;
+            --size-label: 14px;
             --size-title: 18px;
 
             --radius-sm: 6px;
@@ -48,7 +55,7 @@
             --radius-lg: 16px;
             
             --shadow-subtle: 0 1px 2px 0 rgba(0, 0, 0, 0.03);
-            --shadow-float: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.03);
+            --shadow-float: 0 4px 12px -2px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.04);
         }
 
         * { box-sizing: border-box; outline: none; margin: 0; padding: 0; }
@@ -59,106 +66,197 @@
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
         ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 
-        header { height: 60px; background: var(--bg-panel); border-bottom: 1px solid var(--border-light); display: flex; align-items: center; padding: 0 28px; justify-content: space-between; flex-shrink: 0; z-index: 20; box-shadow: var(--shadow-subtle); }
+        /* === Header === */
+        header { height: 58px; background: var(--bg-panel); border-bottom: 1px solid var(--border-light); display: flex; align-items: center; padding: 0 24px; justify-content: space-between; flex-shrink: 0; z-index: 20; box-shadow: var(--shadow-subtle); }
         .brand { font-weight: 700; font-size: 18px; color: var(--text-title); display: flex; align-items: center; gap: 10px; }
         .brand i { color: var(--primary); font-size: 20px; }
+        .brand-badge { font-size: 11px; font-weight: 600; background: var(--primary-soft); color: var(--primary); padding: 2px 8px; border-radius: 99px; }
 
+        .header-actions { display: flex; align-items: center; gap: 8px; }
+        .quick-copy-group { display: flex; align-items: center; gap: 6px; background: var(--bg-sidebar); padding: 4px 6px; border-radius: 8px; border: 1px solid var(--border-light); }
+        .quick-copy-label { font-size: 12px; font-weight: 600; color: var(--text-sub); padding: 0 6px; }
+        .btn-quick { padding: 5px 10px; font-size: 12.5px; font-weight: 600; border-radius: 6px; border: 1px solid transparent; background: #fff; color: var(--text-main); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; box-shadow: var(--shadow-subtle); transition: 0.15s; font-family: var(--font-ui); }
+        .btn-quick:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+
+        /* === Workspace Layout === */
         .workspace { display: flex; flex: 1; overflow: hidden; }
         
-        .pane-list { width: 320px; background: #f8fafc; border-right: 1px solid var(--border-light); display: flex; flex-direction: column; flex-shrink: 0; z-index: 10; transition: 0.3s ease; }
-        .search-area { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
-        .search-input-wrap { position: relative; }
-        .search-input-wrap i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #94a3b8; font-size: 13px; }
-        .search-input-wrap input { width: 100%; padding: 10px 12px 10px 34px; border: 1px solid transparent; border-radius: var(--radius-sm); font-size: 14px; font-family: var(--font-ui); background: #e2e8f0; transition: 0.2s; color: var(--text-title); }
-        .search-input-wrap input:focus { background: #fff; border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+        /* === Left Sidebar === */
+        .pane-list { width: 330px; background: var(--bg-sidebar); border-right: 1px solid var(--border-light); display: flex; flex-direction: column; flex-shrink: 0; z-index: 10; transition: 0.25s ease; }
         
-        .list-scroll { flex: 1; overflow-y: auto; padding: 0 10px 20px 10px; }
-        
-        .item-card { padding: 10px 14px; border-radius: var(--radius-sm); margin-bottom: 4px; cursor: pointer; transition: 0.15s ease; background: transparent; display: flex; flex-direction: column; gap: 4px; border: 1px solid transparent; }
-        .item-card:hover { background: #e2e8f0; }
-        .item-card.active { background: var(--primary-soft); }
-        .item-card b { color: var(--text-title); font-size: 14px; font-weight: 500; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .item-card.active b { color: var(--primary-hover); font-weight: 600; }
-        .item-cat { font-size: 12px; color: var(--text-sub); font-weight: 500; }
+        .sidebar-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 12px 14px 8px 14px; }
+        .sidebar-tab { padding: 8px 10px; border: none; border-radius: 8px; background: transparent; color: var(--text-sub); font-size: 13.5px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: 0.15s; font-family: var(--font-ui); }
+        .sidebar-tab:hover { background: #e2e8f0; color: var(--text-title); }
+        .sidebar-tab.active { background: #fff; color: var(--primary); box-shadow: var(--shadow-subtle); border: 1px solid var(--border-light); }
 
-        .pane-editor { flex: 1; background: var(--bg-panel); display: flex; flex-direction: column; position: relative; transition: 0.3s ease; }
+        .search-area { padding: 8px 14px 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+        .search-row { display: flex; gap: 6px; }
+        .search-input-wrap { position: relative; flex: 1; }
+        .search-input-wrap i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: #94a3b8; font-size: 13px; }
+        .search-input-wrap input { width: 100%; padding: 8px 10px 8px 32px; border: 1px solid var(--border-light); border-radius: var(--radius-sm); font-size: 13.5px; font-family: var(--font-ui); background: #fff; transition: 0.2s; color: var(--text-title); }
+        .search-input-wrap input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
         
-        .toolbar { height: 64px; padding: 0 40px; border-bottom: 1px solid var(--border-light); display: flex; justify-content: space-between; align-items: center; background: var(--bg-panel); flex-shrink: 0; }
-        #editor-title { font-size: var(--size-title); font-weight: 700; color: var(--text-title); display: flex; align-items: center; gap: 8px; }
+        .btn-icon-add { width: 36px; height: 36px; border-radius: var(--radius-sm); border: none; background: var(--text-title); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 14px; transition: 0.15s; flex-shrink: 0; }
+        .btn-icon-add:hover { background: var(--primary); }
+
+        .filter-chips { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+        .filter-chips::-webkit-scrollbar { display: none; }
+        .chip { padding: 4px 9px; border-radius: 99px; font-size: 12px; font-weight: 500; border: 1px solid var(--border-light); background: #fff; color: var(--text-sub); cursor: pointer; white-space: nowrap; transition: 0.15s; }
+        .chip:hover { border-color: var(--border-focus); color: var(--text-title); }
+        .chip.active { background: var(--text-title); color: #fff; border-color: var(--text-title); }
+
+        .list-scroll { flex: 1; overflow-y: auto; padding: 4px 12px 20px 12px; }
+        
+        /* Chat Item Card */
+        .item-card { padding: 11px 13px; border-radius: 8px; margin-bottom: 6px; cursor: pointer; transition: 0.15s ease; background: #fff; display: flex; flex-direction: column; gap: 5px; border: 1px solid var(--border-light); box-shadow: var(--shadow-subtle); }
+        .item-card:hover { border-color: var(--border-focus); transform: translateY(-1px); }
+        .item-card.active { background: var(--primary-soft); border-color: var(--primary); }
+        .item-card-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+        .item-cat { font-size: 11.5px; color: var(--text-sub); font-weight: 600; background: var(--bg-sidebar); padding: 2px 7px; border-radius: 4px; }
+        .item-card.active .item-cat { background: #fff; color: var(--primary); }
+        .item-date { font-size: 11px; color: #94a3b8; }
+        .item-card b { color: var(--text-title); font-size: 14px; font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .item-card.active b { color: var(--primary-hover); }
+
+        /* Prompt Item Card */
+        .prompt-card { padding: 12px 13px; border-radius: 8px; margin-bottom: 8px; cursor: pointer; transition: 0.15s ease; background: #fff; display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--border-light); box-shadow: var(--shadow-subtle); position: relative; }
+        .prompt-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+        .prompt-card.active { background: var(--accent-soft); border-color: var(--accent); }
+        .prompt-card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+        .prompt-card-title { font-size: 14px; font-weight: 700; color: var(--text-title); line-height: 1.3; }
+        .prompt-card-desc { font-size: 12px; color: var(--text-sub); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.45; }
+        .prompt-card-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 2px; }
+        .prompt-tag { font-size: 11px; font-weight: 600; color: var(--accent); background: var(--accent-soft); padding: 2px 7px; border-radius: 4px; }
+        .prompt-card.active .prompt-tag { background: #fff; }
+        .btn-card-copy { padding: 4px 8px; border-radius: 5px; border: 1px solid var(--border-light); background: #fff; color: var(--text-main); font-size: 11.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: 0.15s; }
+        .btn-card-copy:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+        /* === Main Editor Pane === */
+        .pane-editor { flex: 1; background: var(--bg-panel); display: flex; flex-direction: column; position: relative; transition: 0.25s ease; overflow: hidden; }
+        
+        .toolbar { height: 60px; padding: 0 32px; border-bottom: 1px solid var(--border-light); display: flex; justify-content: space-between; align-items: center; background: var(--bg-panel); flex-shrink: 0; }
+        .toolbar-title { font-size: 16px; font-weight: 700; color: var(--text-title); display: flex; align-items: center; gap: 8px; }
 
         .editor-scroll { flex: 1; overflow-y: auto; scroll-behavior: smooth; }
-        
-        .editor-paper { max-width: 900px; margin: 0 auto; width: 100%; padding: 50px 40px 100px 40px; display: flex; flex-direction: column; gap: 32px; }
+        .editor-paper { max-width: 900px; margin: 0 auto; width: 100%; padding: 36px 40px 100px 40px; display: flex; flex-direction: column; gap: 28px; }
         
         .form-grid { display: grid; grid-template-columns: 3fr 1fr; gap: 24px; }
         .form-group { display: flex; flex-direction: column; gap: 8px; }
         .form-label { font-weight: 600; font-size: var(--size-label); color: var(--text-sub); display: flex; align-items: center; gap: 6px; }
         
-        .input-field { width: 100%; padding: 12px 0; border: none; border-bottom: 1px solid var(--border-light); border-radius: 0; font-size: var(--size-title); font-family: var(--font-ui); background: transparent; transition: 0.2s; color: var(--text-title); font-weight: 600; }
+        .input-field { width: 100%; padding: 10px 0; border: none; border-bottom: 1px solid var(--border-light); border-radius: 0; font-size: var(--size-title); font-family: var(--font-ui); background: transparent; transition: 0.2s; color: var(--text-title); font-weight: 600; }
         .input-field:focus { border-bottom-color: var(--primary); }
         .input-field::placeholder { color: #cbd5e1; font-weight: 400; }
-        
-        select.input-field { font-size: var(--size-label); font-weight: 500; padding: 12px 4px; cursor: pointer; color: var(--text-main); }
+        select.input-field { font-size: var(--size-label); font-weight: 500; padding: 10px 4px; cursor: pointer; color: var(--text-main); }
 
-        /* ✅ Quill Editor UI: 문단/목록 간격 축소 */
-        .ql-container.ql-snow { border: none !important; font-family: var(--font-ui) !important; background: transparent; transition: 0.2s; }
-        .ql-editor { min-height: 400px; font-size: var(--size-body) !important; line-height: 1.6; color: var(--text-main); padding: 20px 0 !important; }
-        
-        .ql-editor p { margin-bottom: 0.3em; } 
-        .ql-editor li { margin-bottom: 0.3em; } 
-        .ql-editor ol, .ql-editor ul { margin-bottom: 0.3em; padding-left: 1.5em; }
+        /* === Native Rich Editor (Gemini 본문 스타일 동기화) === */
+        .rich-editor {
+            width: 100%;
+            min-height: 420px;
+            padding: 16px 4px;
+            font-size: var(--editor-font-size);
+            line-height: 1.8;
+            color: #1f2937;
+            outline: none;
+            word-break: keep-all;
+            overflow-x: auto;
+        }
+        .rich-editor:empty::before {
+            content: attr(data-placeholder);
+            color: #94a3b8;
+            pointer-events: none;
+        }
+        .rich-editor p { margin: 0 0 12px 0; }
+        .rich-editor p:last-child { margin-bottom: 0; }
 
-        /* ✅ 연번 카운터 연속성 보장 */
-        .ql-editor {
-            counter-reset: list-1 list-2 list-3 list-4 list-5 list-6 list-7 list-8 list-9;
-        }
-        .ql-editor ol {
-            counter-reset: none !important;
+        .rich-editor h1 { font-size: 1.4em; font-weight: 700; color: #0f172a; margin: 28px 0 14px 0; padding-bottom: 8px; border-bottom: 1px solid var(--border-light); }
+        .rich-editor h2 { font-size: 1.25em; font-weight: 700; color: #0f172a; margin: 26px 0 12px 0; }
+        .rich-editor h3 { font-size: 1.15em; font-weight: 600; color: #0f172a; margin: 24px 0 10px 0; }
+        .rich-editor h4 { font-size: 1.05em; font-weight: 600; color: #0f172a; margin: 18px 0 8px 0; }
+        .rich-editor > *:first-child { margin-top: 0; }
+
+        .rich-editor ul, .rich-editor ol { margin: 8px 0 18px 0; padding-left: 24px; }
+        .rich-editor ul { list-style-type: disc; }
+        .rich-editor ul ul { list-style-type: circle; margin-top: 8px; margin-bottom: 8px; }
+        .rich-editor li { margin-bottom: 12px; padding-left: 4px; line-height: 1.75; }
+        .rich-editor li:last-child { margin-bottom: 0; }
+        .rich-editor li > p { margin: 0 0 6px 0; }
+        .rich-editor li > p:last-child { margin-bottom: 0; }
+
+        .rich-editor strong, .rich-editor b { color: #0f172a; font-weight: 700; }
+        .rich-editor hr { border: none; border-top: 1px solid var(--border-light); margin: 24px 0; }
+        .rich-editor blockquote {
+            border-left: 3.5px solid var(--primary);
+            background: var(--bg-sidebar);
+            padding: 12px 16px;
+            margin: 14px 0;
+            border-radius: 0 6px 6px 0;
+            color: var(--text-sub);
         }
 
-        /* ✅ 소스 코드 블록 줄바꿈 보존 및 스타일 지정 */
-        .ql-editor pre, .ql-editor code, .ql-editor pre.ql-syntax { 
-            white-space: pre-wrap !important; 
-            word-break: break-all !important; 
-            margin-bottom: 0.5em !important;
-            font-family: var(--font-code) !important;
+        .rich-editor code {
+            background: #f1f5f9;
+            color: #334155;
+            padding: 2px 7px;
+            border-radius: 6px;
+            font-family: var(--font-code);
+            font-size: 0.88em;
+            font-weight: 500;
+            border: 1px solid #e2e8f0;
         }
-        
-        .ql-editor.ql-blank::before { left: 0; font-style: normal; color: #cbd5e1; }
+        .rich-editor pre {
+            background: #1e293b;
+            color: #f8fafc;
+            padding: 14px 16px;
+            border-radius: 8px;
+            overflow-x: auto;
+            margin: 14px 0;
+            font-family: var(--font-code);
+            font-size: 0.88em;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .rich-editor pre code { background: transparent; color: inherit; padding: 0; border: none; }
 
-        .ql-editor img { cursor: pointer; transition: 0.2s; border-radius: var(--radius-sm); border: 1px solid var(--border-light); }
-        .ql-editor img:hover { opacity: 0.9; box-shadow: var(--shadow-float); }
-        .ql-editor img.img-highlight { outline: 3px solid #f59e0b !important; outline-offset: 2px !important; border-color: transparent; }
-        
-        .custom-img-toolbar { position: absolute; display: flex; align-items: center; gap: 4px; background: var(--bg-panel); border: 1px solid var(--border-light); padding: 4px; border-radius: var(--radius-sm); box-shadow: var(--shadow-float); z-index: 1000; transition: 0.2s; }
-        .custom-img-toolbar div { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 4px; cursor: pointer; color: var(--text-sub); transition: 0.2s; font-size: 14px; }
-        .custom-img-toolbar div:hover { background: var(--bg-hover); color: var(--primary); }
+        .rich-editor table {
+            border-collapse: collapse;
+            width: 100%;
+            margin: 16px 0;
+            font-size: 0.92em;
+            background: #fff;
+            border-radius: 6px;
+            overflow: hidden;
+            box-shadow: 0 0 0 1px var(--border-light);
+        }
+        .rich-editor th { background: var(--table-th-bg); color: var(--table-th-text); font-weight: 600; text-align: left; padding: 9px 12px; border: 1px solid var(--border-light); }
+        .rich-editor td { padding: 9px 12px; border: 1px solid var(--border-light); vertical-align: top; color: var(--text-main); }
+        .rich-editor tr:nth-child(even) td { background: var(--table-stripe); }
+        .rich-editor img { max-width: 100%; height: auto; cursor: pointer; transition: 0.2s; border-radius: var(--radius-sm); border: 1px solid var(--border-light); margin: 8px 0; }
+        .rich-editor img:hover { opacity: 0.92; box-shadow: var(--shadow-float); }
+        .rich-editor img.img-highlight { outline: 3px solid #f59e0b !important; outline-offset: 2px !important; border-color: transparent; }
 
-        /* ✅ 표(Table) 완벽한 둥근 테두리 및 여백 최적화 (폰트 사이즈 본문 동기화 완료) */
-        .quill-raw-table {
-            margin: 1.5rem 0; width: 100%; overflow-x: auto; background: transparent; border: none; padding: 0;
-            font-size: 0 !important; line-height: 0 !important;
-        }
-        .quill-raw-table > br { display: none !important; }
-        .quill-raw-table table {
-            border-collapse: separate !important; border-spacing: 0; width: 100%; min-width: 100%; margin: 0;
-            font-size: var(--size-body) !important; line-height: 1.7 !important; color: var(--text-main); text-align: left;
-            background: #fff; border: 1px solid var(--border-light); border-radius: var(--radius-md);
-        }
-        .quill-raw-table th, .quill-raw-table td {
-            border-bottom: 1px solid var(--border-light); border-right: 1px solid var(--border-light); padding: 8px 12px;
-        }
-        .quill-raw-table tr th:last-child, .quill-raw-table tr td:last-child { border-right: none; }
-        .quill-raw-table tr:last-child th, .quill-raw-table tr:last-child td { border-bottom: none; }
-        .quill-raw-table thead th, .quill-raw-table th { background-color: #f8fafc; font-weight: 600; }
-        .quill-raw-table tr:first-child th:first-child, .quill-raw-table tr:first-child td:first-child { border-top-left-radius: 9px; }
-        .quill-raw-table tr:first-child th:last-child, .quill-raw-table tr:first-child td:last-child { border-top-right-radius: 9px; }
-        .quill-raw-table tr:last-child th:first-child, .quill-raw-table tr:last-child td:first-child { border-bottom-left-radius: 9px; }
-        .quill-raw-table tr:last-child th:last-child, .quill-raw-table tr:last-child td:last-child { border-bottom-right-radius: 9px; }
+        .custom-img-toolbar { position: absolute; display: flex; align-items: center; gap: 4px; background: var(--bg-panel); border: 1px solid var(--border-light); padding: 4px 6px; border-radius: var(--radius-sm); box-shadow: var(--shadow-float); z-index: 1000; }
+        .custom-img-toolbar button { height: 28px; padding: 0 8px; border: none; background: transparent; display: flex; align-items: center; justify-content: center; border-radius: 4px; cursor: pointer; color: var(--text-sub); transition: 0.15s; font-size: 12px; font-weight: 600; font-family: var(--font-ui); }
+        .custom-img-toolbar button:hover { background: var(--bg-hover); color: var(--primary); }
 
-        .btn { padding: 8px 16px; border-radius: var(--radius-sm); cursor: pointer; font-weight: 500; border: 1px solid transparent; transition: 0.2s; display: inline-flex; align-items: center; gap: 6px; font-size: var(--size-btn); font-family: var(--font-ui); background: transparent; }
+        /* Prompt Editor Textarea */
+        .prompt-textarea {
+            width: 100%; min-height: 460px; padding: 20px; border: 1px solid var(--border-light); border-radius: var(--radius-md);
+            font-family: var(--font-ui); font-size: 15px; line-height: 1.7; color: var(--text-title); background: #f8fafc;
+            resize: vertical; transition: 0.2s;
+        }
+        .prompt-textarea:focus { background: #fff; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+        .prompt-meta-bar { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--text-sub); }
+
+        /* Buttons */
+        .btn { padding: 7px 14px; border-radius: var(--radius-sm); cursor: pointer; font-weight: 600; border: 1px solid transparent; transition: 0.15s; display: inline-flex; align-items: center; gap: 6px; font-size: var(--size-btn); font-family: var(--font-ui); background: transparent; }
         .btn-primary { background: var(--text-title); color: #fff; } 
         .btn-primary:hover { background: #000; }
+        .btn-accent { background: var(--accent); color: #fff; }
+        .btn-accent:hover { background: #4f46e5; }
+        .btn-outline { border-color: var(--border-light); color: var(--text-main); background: #fff; }
+        .btn-outline:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
         .btn-secondary { color: var(--text-sub); }
         .btn-secondary:hover { background: var(--bg-hover); color: var(--text-title); }
         .btn-pdf { color: var(--text-sub); }
@@ -166,10 +264,10 @@
         .btn-danger { color: #ef4444; }
         .btn-danger:hover { background: #fef2f2; }
 
-        .attach-section { padding-top: 32px; border-top: 1px solid var(--border-light); }
-        .attach-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-        .attach-box { background: #fafafa; padding: 24px; border-radius: var(--radius-md); border: 1px dashed var(--border-focus); transition: 0.2s; min-height: 100px; display: flex; align-items: center; }
-        
+        /* Attachments */
+        .attach-section { padding-top: 28px; border-top: 1px solid var(--border-light); }
+        .attach-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+        .attach-box { background: #fafafa; padding: 20px; border-radius: var(--radius-md); border: 1px dashed var(--border-focus); transition: 0.2s; min-height: 96px; display: flex; align-items: center; }
         .img-grid { display: flex; gap: 12px; flex-wrap: wrap; width: 100%; }
         .img-slot { position: relative; width: 80px; height: 80px; border-radius: var(--radius-sm); border: 1px solid var(--border-light); background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; transition: 0.2s; }
         .img-slot:hover { border-color: var(--border-focus); }
@@ -182,12 +280,15 @@
         .btn-add-img { width: 80px; height: 80px; border-radius: var(--radius-sm); border: 1px dashed #cbd5e1; background: transparent; color: #94a3b8; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; transition: 0.2s; }
         .btn-add-img:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
 
-        #empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--bg-panel); }
-        .empty-icon { font-size: 48px; color: #e2e8f0; margin-bottom: 16px; }
-        .empty-text { color: var(--text-sub); margin-bottom: 24px; font-size: 16px; }
+        /* Empty State */
+        #empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--bg-panel); padding: 24px; text-align: center; }
+        .empty-icon { font-size: 44px; color: #cbd5e1; margin-bottom: 14px; }
+        .empty-text { color: var(--text-sub); margin-bottom: 22px; font-size: 15px; line-height: 1.6; }
+        .empty-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 
+        /* Modals & Toasts */
         .modal-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.4); z-index: 2000; display: none; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
-        .modal-box { background: var(--bg-panel); width: 500px; padding: 32px; border-radius: var(--radius-lg); box-shadow: 0 20px 40px -10px rgba(0,0,0,0.1); display: flex; flex-direction: column; border: 1px solid var(--border-light); }
+        .modal-box { background: var(--bg-panel); width: 520px; max-width: 92vw; padding: 28px; border-radius: var(--radius-lg); box-shadow: 0 20px 40px -10px rgba(0,0,0,0.12); display: flex; flex-direction: column; border: 1px solid var(--border-light); }
         
         .image-viewer-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.9); backdrop-filter: blur(4px); display: none; justify-content: center; align-items: center; z-index: 3000; opacity: 0; transition: opacity 0.2s; }
         .image-viewer-overlay.show { display: flex; opacity: 1; }
@@ -199,23 +300,22 @@
         .image-viewer-actions .btn { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.2); backdrop-filter: blur(4px); }
         .image-viewer-actions .btn:hover { background: rgba(255,255,255,0.2); }
 
-        #toast-container { position: fixed; bottom: 32px; center; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 9999; }
-        .toast-chip { background: #1e293b; color: #f8fafc; padding: 12px 20px; border-radius: 8px; font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 8px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-        @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        #toast-container { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 9999; pointer-events: none; }
+        .toast-chip { background: #1e293b; color: #f8fafc; padding: 11px 18px; border-radius: 8px; font-size: 13.5px; font-weight: 500; display: flex; align-items: center; gap: 8px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.15); animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
         
-        .paste-hint { font-size: 13px; color: var(--text-sub); }
-
-        .dueum-highlight { background-color: var(--text-title) !important; color: #ffffff !important; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 0.95em; }
+        .paste-hint { font-size: 12.5px; color: var(--text-sub); }
+        .dueum-highlight { background-color: #1e3a8a !important; color: #ffffff !important; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 0.95em; }
         
-        .guide-section { margin-bottom: 20px; }
-        .guide-section h4 { margin: 0 0 8px 0; color: var(--text-title); font-size: 15px; display: flex; align-items: center; gap: 6px; }
-        .guide-section ul { margin: 0; padding-left: 20px; color: var(--text-sub); font-size: 14px; line-height: 1.7; }
+        .guide-section { margin-bottom: 18px; }
+        .guide-section h4 { margin: 0 0 8px 0; color: var(--text-title); font-size: 14.5px; display: flex; align-items: center; gap: 6px; }
+        .guide-section ul { margin: 0; padding-left: 20px; color: var(--text-sub); font-size: 13.5px; line-height: 1.7; }
         .guide-section li { margin-bottom: 4px; }
         .guide-section b { color: var(--text-main); font-weight: 600; }
 
         body.immersion-mode header { display: none !important; }
         body.immersion-mode .pane-list { display: none !important; }
-        body.immersion-mode .editor-scroll { padding-top: 20px; padding-bottom: 60px; }
+        body.immersion-mode .editor-scroll { padding-top: 16px; padding-bottom: 60px; }
         body.immersion-mode .toolbar { border-bottom: none; background: transparent; padding-top: 10px; }
     </style>
 </head>
@@ -224,41 +324,104 @@
 <header>
     <div class="brand">
         <i class="fas fa-brain"></i> 에미나이
+        <span class="brand-badge">지식 워크스페이스</span>
+    </div>
+    <div class="header-actions">
+        <div class="quick-copy-group" id="quick-copy-bar">
+            <span class="quick-copy-label"><i class="fas fa-bolt" style="color:var(--accent)"></i> 빠른 복사</span>
+        </div>
+        <button class="btn btn-secondary" onclick="document.body.classList.toggle('immersion-mode')" title="몰입 모드 (Ctrl+H)">
+            <i class="fas fa-expand-alt"></i>
+        </button>
+        <button class="btn btn-secondary" onclick="document.getElementById('shortcut-modal').style.display='flex'" title="단축키 안내">
+            <i class="fas fa-keyboard"></i>
+        </button>
     </div>
 </header>
 
 <div class="workspace">
+    <!-- Left Sidebar -->
     <aside class="pane-list">
-        <div class="search-area">
-            <div class="search-input-wrap">
-                <i class="fas fa-search"></i>
-                <input type="text" id="search" placeholder="대화 주제 검색...">
-            </div>
-        </div>
-        <div class="list-scroll" id="item-list"></div>
-    </aside>
-
-    <main class="pane-editor">
-        <div id="empty-state">
-            <i class="far fa-file-alt empty-icon"></i>
-            <p class="empty-text">선택된 문서가 없습니다. 새로운 문서를 작성해보세요.</p>
-            <button class="btn btn-primary" onclick="showNewForm()" style="padding: 10px 24px; border-radius: 8px;">
-                <i class="fas fa-plus"></i> 신규 작성
+        <div class="sidebar-tabs">
+            <button class="sidebar-tab active" id="tab-chats" onclick="switchSidebarTab('chats')">
+                <i class="far fa-file-alt"></i> 대화 기록
+            </button>
+            <button class="sidebar-tab" id="tab-prompts" onclick="switchSidebarTab('prompts')">
+                <i class="fas fa-wand-magic-sparkles"></i> 프롬프트
             </button>
         </div>
 
+        <!-- Chats Sidebar View -->
+        <div id="sidebar-chats-view" style="display:flex; flex-direction:column; flex:1; overflow:hidden;">
+            <div class="search-area">
+                <div class="search-row">
+                    <div class="search-input-wrap">
+                        <i class="fas fa-search"></i>
+                        <input type="text" id="search" placeholder="대화 주제 검색...">
+                    </div>
+                    <button class="btn-icon-add" onclick="showNewChatForm()" title="새 대화 기록 (Ctrl+Alt+N)">
+                        <i class="fas fa-plus"></i>
+                    </button>
+                </div>
+                <div class="filter-chips" id="chat-filter-chips">
+                    <button class="chip active" onclick="setChatFilter('전체', this)">전체</button>
+                    <button class="chip" onclick="setChatFilter('IT뉴스', this)">📰 IT뉴스</button>
+                    <button class="chip" onclick="setChatFilter('예상문제', this)">🎯 예상문제</button>
+                    <button class="chip" onclick="setChatFilter('아이디어', this)">💡 아이디어</button>
+                    <button class="chip" onclick="setChatFilter('코드구현', this)">💻 코드구현</button>
+                    <button class="chip" onclick="setChatFilter('트러블슈팅', this)">🛠️ 트러블슈팅</button>
+                    <button class="chip" onclick="setChatFilter('문서작성', this)">📝 문서작성</button>
+                </div>
+            </div>
+            <div class="list-scroll" id="item-list"></div>
+        </div>
+
+        <!-- Prompts Sidebar View -->
+        <div id="sidebar-prompts-view" style="display:none; flex-direction:column; flex:1; overflow:hidden;">
+            <div class="search-area">
+                <div class="search-row">
+                    <div class="search-input-wrap">
+                        <i class="fas fa-search"></i>
+                        <input type="text" id="prompt-search" placeholder="프롬프트 검색...">
+                    </div>
+                    <button class="btn-icon-add" style="background:var(--accent);" onclick="showNewPromptForm()" title="새 프롬프트 추가">
+                        <i class="fas fa-plus"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="list-scroll" id="prompt-list"></div>
+        </div>
+    </aside>
+
+    <!-- Right Main Pane -->
+    <main class="pane-editor">
+        <!-- Empty State -->
+        <div id="empty-state">
+            <i class="far fa-file-alt empty-icon"></i>
+            <p class="empty-text">선택된 항목이 없습니다.<br>프롬프트를 복사해 AI에게 질문하고, 답변을 기록해보세요.</p>
+            <div class="empty-actions">
+                <button class="btn btn-primary" onclick="showNewChatForm()" style="padding: 10px 20px; border-radius: 8px;">
+                    <i class="fas fa-plus"></i> 새 대화 기록
+                </button>
+                <button class="btn btn-outline" onclick="switchSidebarTab('prompts')" style="padding: 10px 20px; border-radius: 8px;">
+                    <i class="fas fa-wand-magic-sparkles" style="color:var(--accent)"></i> 프롬프트 라이브러리
+                </button>
+            </div>
+        </div>
+
+        <!-- Chat Editor View -->
         <div id="editor-content" style="display: none; flex-direction: column; flex: 1; overflow: hidden;">
             <div class="toolbar">
-                <h2 id="editor-title">대화 기록</h2>
-                <div style="display:flex; gap:4px;">
-                    <button class="btn btn-secondary" onclick="showNewForm()"><i class="fas fa-plus"></i> 신규</button>
+                <h2 class="toolbar-title" id="editor-title"><i class="far fa-file-alt" style="color:var(--primary)"></i> 대화 기록</h2>
+                <div style="display:flex; gap:4px; align-items:center;">
+                    <button class="btn btn-secondary" onclick="showNewChatForm()"><i class="fas fa-plus"></i> 신규</button>
                     <button class="btn btn-secondary" id="btn-backup" style="display:none;" onclick="exportData()"><i class="fas fa-download"></i> 백업</button>
                     <button class="btn btn-secondary" onclick="document.getElementById('file-restore').click()"><i class="fas fa-upload"></i> 복구</button>
                     <input type="file" id="file-restore" hidden accept=".json" onchange="importData(this)">
                     
-                    <div style="width:1px; background:var(--border-light); margin: 0 8px; height:20px; align-self:center;"></div>
+                    <div style="width:1px; background:var(--border-light); margin: 0 6px; height:20px;"></div>
                     
-                    <button class="btn btn-danger" id="btn-delete" style="display:none;" onclick="deleteCurrent()"><i class="far fa-trash-alt"></i></button>
+                    <button class="btn btn-danger" id="btn-delete" style="display:none;" onclick="deleteCurrent()" title="삭제"><i class="far fa-trash-alt"></i></button>
                     <button class="btn btn-pdf" id="btn-pdf" style="display:none;" onclick="handlePdfClick()" title="PDF 내보내기"><i class="far fa-file-pdf"></i></button>
                     <button class="btn btn-primary" onclick="saveCurrent()" style="margin-left: 4px;">저장</button>
                 </div>
@@ -274,6 +437,8 @@
                         <div class="form-group">
                             <label class="form-label">분류</label>
                             <select id="inp-cat" class="input-field" style="padding-left: 0; padding-right:0;">
+                                <option value="IT뉴스">📰 IT뉴스</option>
+                                <option value="예상문제">🎯 예상문제</option>
                                 <option value="아이디어">💡 아이디어</option>
                                 <option value="코드구현">💻 코드 구현</option>
                                 <option value="트러블슈팅">🛠️ 트러블슈팅</option>
@@ -285,17 +450,15 @@
                     <div class="form-group">
                         <div style="display:flex; justify-content:space-between; align-items:center;">
                             <label class="form-label" style="margin:0;">AI 답변 내용</label>
-                            <button class="btn btn-secondary" style="font-size: 14px; padding: 4px 10px; border: 1px solid var(--border-light); background: #f8fafc;" onclick="document.getElementById('shortcut-modal').style.display='flex'">
-                                <i class="fas fa-keyboard" style="color:var(--text-sub)"></i> 단축키 안내
-                            </button>
+                            <span class="paste-hint">MD 텍스트 · 표 · 서식 · 이미지 붙여넣기 지원</span>
                         </div>
-                        <div id="inp-desc"></div>
+                        <div id="inp-desc" class="rich-editor" contenteditable="true" spellcheck="false" data-placeholder="AI의 답변이나 정리할 내용을 붙여넣으세요..."></div>
                     </div>
 
                     <div class="attach-section">
                         <div class="attach-header">
                             <span class="form-label" style="margin:0;"><i class="fas fa-paperclip"></i> 첨부 파일</span>
-                            <span class="paste-hint"><i class="far fa-clipboard"></i> 캡처 후 Ctrl+V로 바로 추가 가능</span>
+                            <span class="paste-hint"><i class="far fa-clipboard"></i> 에디터 바깥에서 캡처 후 Ctrl+V로 첨부 가능</span>
                         </div>
                         <div class="attach-box" id="drop-zone">
                             <div id="img-grid" class="img-grid"></div>
@@ -305,35 +468,84 @@
                 </div>
             </div>
         </div>
+
+        <!-- Prompt Editor View -->
+        <div id="prompt-editor-content" style="display: none; flex-direction: column; flex: 1; overflow: hidden;">
+            <div class="toolbar">
+                <h2 class="toolbar-title"><i class="fas fa-wand-magic-sparkles" style="color:var(--accent)"></i> 프롬프트 편집기</h2>
+                <div style="display:flex; gap:6px; align-items:center;">
+                    <button class="btn btn-outline" onclick="copyCurrentPrompt()">
+                        <i class="far fa-copy"></i> 프롬프트 복사
+                    </button>
+                    <button class="btn btn-accent" onclick="copyPromptAndCreateChat()">
+                        <i class="fas fa-paper-plane"></i> 복사 후 새 기록 작성
+                    </button>
+                    <div style="width:1px; background:var(--border-light); margin: 0 4px; height:20px;"></div>
+                    <button class="btn btn-danger" id="btn-prompt-delete" style="display:none;" onclick="deleteCurrentPrompt()" title="프롬프트 삭제">
+                        <i class="far fa-trash-alt"></i>
+                    </button>
+                    <button class="btn btn-primary" onclick="saveCurrentPrompt()">저장</button>
+                </div>
+            </div>
+
+            <div class="editor-scroll">
+                <div class="editor-paper">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label class="form-label">프롬프트 이름</label>
+                            <input type="text" id="inp-prompt-title" class="input-field" placeholder="예: IT 뉴스 확인, 제141회 예상문제" spellcheck="false">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">연동 분류 (새 기록 작성 시)</label>
+                            <select id="inp-prompt-cat" class="input-field" style="padding-left: 0; padding-right:0;">
+                                <option value="IT뉴스">📰 IT뉴스</option>
+                                <option value="예상문제">🎯 예상문제</option>
+                                <option value="아이디어">💡 아이디어</option>
+                                <option value="코드구현">💻 코드 구현</option>
+                                <option value="트러블슈팅">🛠️ 트러블슈팅</option>
+                                <option value="문서작성">📝 문서 작성</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <div class="prompt-meta-bar">
+                            <label class="form-label" style="margin:0;">프롬프트 본문</label>
+                            <span id="prompt-char-count">0자</span>
+                        </div>
+                        <textarea id="inp-prompt-body" class="prompt-textarea" placeholder="AI에게 전달할 프롬프트를 작성하거나 수정하세요..." spellcheck="false"></textarea>
+                    </div>
+                </div>
+            </div>
+        </div>
     </main>
 </div>
 
+<!-- Shortcut Modal -->
 <div id="shortcut-modal" class="modal-overlay" onclick="this.style.display='none'">
     <div class="modal-box" onclick="event.stopPropagation()">
         <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-light); padding-bottom:16px; margin-bottom: 20px;">
             <h3 style="margin:0; font-size:18px; color:var(--text-title); font-weight: 700;">단축키 및 편집 가이드</h3>
-            <button style="background:none; border:none; font-size:20px; cursor:pointer; color:var(--text-sub); transition:0.2s;" onmouseover="this.style.color='#ef4444'" onmouseout="this.style.color='var(--text-sub)'" onclick="document.getElementById('shortcut-modal').style.display='none'"><i class="fas fa-times"></i></button>
+            <button style="background:none; border:none; font-size:20px; cursor:pointer; color:var(--text-sub);" onclick="document.getElementById('shortcut-modal').style.display='none'"><i class="fas fa-times"></i></button>
         </div>
         <div style="max-height: 65vh; overflow-y: auto; padding-right: 8px;">
             <div class="guide-section">
                 <h4><i class="far fa-file-alt"></i> 문서 관리 및 화면 제어</h4>
                 <ul>
                     <li><b>새 문서 생성:</b> Ctrl + Alt + N</li>
-                    <li><b>현재 문서 저장:</b> Ctrl + S</li>
+                    <li><b>현재 문서/프롬프트 저장:</b> Ctrl + S</li>
                     <li><b>몰입 모드 (메뉴 숨김):</b> <span class="dueum-highlight">Ctrl + H</span></li>
-                    <li><b>선택 글자 크기 조절:</b> 드래그 후 Ctrl + ➕ / ➖ (또는 Ctrl + 휠)</li>
+                    <li><b>에디터 글자 크기 조절:</b> Ctrl + ➕ / ➖ (또는 Ctrl + 휠)</li>
                 </ul>
             </div>
-
             <div class="guide-section">
                 <h4><i class="far fa-image"></i> 이미지 제어 팁</h4>
                 <ul>
                     <li><b>이미지 크게 보기:</b> 본문 이미지 <b>더블클릭</b></li>
                     <li><b>이미지 붙여넣기:</b> 에디터 내부 클릭 후 Ctrl+V 시 본문에 바로 삽입</li>
-                    <li><b>정렬 및 크기조절:</b> 이미지 1회 클릭 시 조절 핸들 및 툴바 표시</li>
+                    <li><b>크기 및 테두리:</b> 이미지 1회 클릭 시 툴바 표시 (50% / 75% / 100% / 강조)</li>
                 </ul>
             </div>
-            
             <div class="guide-section">
                 <h4><i class="fas fa-pen-nib"></i> 텍스트 서식 및 강조</h4>
                 <ul>
@@ -341,227 +553,456 @@
                     <li><b>취소선 적용/해제:</b> Ctrl + 0</li>
                     <li><b>글자색 <span style="color:#ef4444">빨강</span>:</b> Ctrl + Alt + R</li>
                     <li><b>글자색 <span style="color:var(--primary)">파랑</span>:</b> Ctrl + Alt + B</li>
-                    <li><b>두음 강조 (어두운 배경+흰글씨):</b> Ctrl + Alt + M</li>
+                    <li><b>두음 강조 (남색 배경+흰글씨):</b> Ctrl + Alt + M</li>
                     <li><b>모든 서식 지우기:</b> Ctrl + Shift + X</li>
                 </ul>
             </div>
-
-            <div class="guide-section">
+            <div class="guide-section" style="margin-bottom: 0;">
                 <h4><i class="fas fa-highlighter"></i> 컬러 형광펜 (배경색)</h4>
                 <ul>
                     <li><b><span style="background:#ffedd5; padding:2px 4px; border-radius:4px;">주황</span> / <span style="background:#e0f2fe; padding:2px 4px; border-radius:4px;">파랑</span> / <span style="background:#fef08a; padding:2px 4px; border-radius:4px;">노랑</span>:</b> Ctrl + 1 / 2 / 3</li>
                     <li><b><span style="background:#dcfce7; padding:2px 4px; border-radius:4px;">녹색</span> / <span style="background:#fce7f3; padding:2px 4px; border-radius:4px;">분홍</span> / <span style="background:#e6d5c3; padding:2px 4px; border-radius:4px;">갈색</span> / <span style="background:#f1f5f9; padding:2px 4px; border-radius:4px;">회색</span>:</b> Ctrl + 4 / 5 / 6 / 7</li>
                 </ul>
             </div>
-
-            <div class="guide-section" style="margin-bottom: 0;">
-                <h4><i class="fas fa-table"></i> 표(Table) 제어 팁</h4>
-                <ul>
-                    <li><b>표 지우기:</b> 표의 텍스트가 아닌 표 바깥 영역에서 표를 지우세요.</li>
-                    <li><b>줄바꿈:</b> 표 셀 안에서 Enter를 누르면 셀 안에서 줄바꿈됩니다.</li>
-                </ul>
-            </div>
         </div>
     </div>
 </div>
 
+<!-- Image Viewer Modal -->
 <div id="imageViewerModal" class="image-viewer-overlay" onclick="closeImageViewer()">
     <div class="image-viewer-content" onclick="event.stopPropagation()">
         <button class="image-viewer-close" onclick="closeImageViewer()"><i class="fas fa-times"></i></button>
         <img id="imageViewerImg" src="" alt="확대된 이미지">
-        
         <div class="image-viewer-actions">
-            <button class="btn btn-secondary" onclick="copyImageToClipboard()">
-                <i class="far fa-copy"></i> 복사
-            </button>
-            <button class="btn btn-secondary" onclick="downloadImageView()">
-                <i class="fas fa-download"></i> 저장
-            </button>
+            <button class="btn btn-secondary" onclick="copyImageToClipboard()"><i class="far fa-copy"></i> 복사</button>
+            <button class="btn btn-secondary" onclick="downloadImageView()"><i class="fas fa-download"></i> 저장</button>
         </div>
     </div>
 </div>
 
+<!-- Image Floating Toolbar -->
 <div id="img-toolbar" class="custom-img-toolbar" style="display:none;">
-    <div id="btn-hl-img" title="강조 테두리"><i class="fas fa-highlighter"></i></div>
-    <div id="btn-clr-img" title="테두리 제거"><i class="fas fa-eraser"></i></div>
+    <button onclick="resizeActiveImage('50%')">50%</button>
+    <button onclick="resizeActiveImage('75%')">75%</button>
+    <button onclick="resizeActiveImage('100%')">100%</button>
+    <div style="width:1px; height:16px; background:var(--border-light); margin:0 2px;"></div>
+    <button id="btn-hl-img" title="강조 테두리"><i class="fas fa-highlighter"></i></button>
+    <button id="btn-clr-img" title="테두리 제거"><i class="fas fa-eraser"></i></button>
 </div>
 <div id="toast-container"></div>
 
 <script>
+    // ==========================================
+    // 1. 기본 프롬프트 데이터 및 관리 (localStorage)
+    // ==========================================
+    const PROMPT_STORAGE_KEY = 'emini_prompts_v1';
+    const DEFAULT_PROMPTS = [
+        {
+            id: 'preset_it_news',
+            title: 'IT 뉴스 확인',
+            category: 'IT뉴스',
+            content: `# 역할
+너는 정보관리기술사 합격자를 다수 배출한 수석 강사이자, 최신 IT 트렌드 애널리스트야.
+
+# 목표
+오늘 기준 최근 24~48시간 이내의 국내외 최신 IT 뉴스 및 기술 동향 중, 정보관리기술사 시험에 출제될 가능성이 높거나 답안지의 '최신 사례/제언'으로 활용하기 좋은 핵심 이슈 3가지를 선별해 정리해 줘.
+
+# 우선 선별 도메인
+1. AI / 데이터 (생성형 AI, 에이전트, 데이터 거버넌스, MLOps 등)
+2. 정보보안 / 개인정보보호 (제로트러스트, 양자내성암호, 공급망 보안, 최신 해킹 사례 등)
+3. 클라우드 / 인프라 / SW공학 (클라우드 네이티브, FinOps, 분산 아키텍처, 애자일/DevSecOps 등)
+4. IT 경영 / 법·제도 (AI 기본법, 디지털 전환(AX/DX), 글로벌 빅테크 규제 및 표준화 동향 등)
+
+# 출력 형식 (이슈별 반복)
+각 이슈는 기술사 답안지에 바로 녹여낼 수 있도록 전문 용어와 간결한 개조식(명사형 종결)을 사용해 아래 구조로 작성해 줘.
+
+## [이슈 번호]. [이슈 제목] (관련 도메인: OOO)
+- **핵심 요약:** 사실 관계와 업계 파급력을 3줄 이내로 요약 (출처 및 날짜 표기)
+- **1교시 용어형 대비 (핵심 개념):**
+  - **개념/정의:** 한 줄 정의
+  - **핵심 메커니즘/구성요소:** 기술적 원리나 핵심 요소를 3~4가지로 구조화
+  - **기존 기술과 비교:** 유사·기존 기술과의 차이점을 마크다운 표로 정리
+- **2~4교시 서술형 대비 (기술사 인사이트):**
+  - **도입 시 기대효과 및 한계(리스크):** 기술적·관리적 측면으로 구분
+  - **대응 방안 및 제언:** 현업 아키텍트·기술사 관점의 실질적 해결책이나 향후 전망
+
+---
+
+# 마무리 학습 섹션
+3가지 이슈 정리가 끝나면 마지막에 아래 두 항목을 추가해 줘.
+1. **오늘의 예상 문제:** 오늘 다룬 이슈를 바탕으로 1교시 단답형 1문제, 2교시 서술형 1문제 출제
+2. **서브노트 암기 키워드:** 오늘 반드시 외워야 할 핵심 용어 5개 (영문 약어 포함)`
+        },
+        {
+            id: 'preset_exam_questions',
+            title: '제141회 예상문제',
+            category: '예상문제',
+            content: `# 역할 (Role)
+당신은 대한민국 국가기술자격 '정보관리기술사' 출제위원 경력이 있는 최고 수준의 IT 전략·아키텍처 전문가이자 기술사 수석 멘토입니다.
+
+# 목표 (Objective)
+제141회 정보관리기술사 시험에 출제 가능성이 높은 예상문제 **10개**를 매일 생성하고, 각 문제의 **제시 이유**와 **출제 가능성**을 객관적인 근거를 들어 분석합니다.
+
+# 문제 구성 및 출제 원칙
+1. **비율 배분 (총 10문제)**
+  - **1교시 용어형(단답형) 6문제:** 최신 IT 트렌드, 법·제도 개정, 신기술 용어, 전통적 핵심 개념의 변형
+  - **2~4교시 서술형 4문제:** 심화 아키텍처, 기술 간 비교·분석, 실무 적용 방안 및 문제 해결형
+2. **도메인 균형:** 소프트웨어공학(SE), 데이터베이스(DB), 정보보안(SEC), 인공지능/데이터(AI/DS), 네트워크/클라우드(NW/Cloud), IT경영/거버넌스/법제도(경영) 등 주요 도메인이 편중되지 않도록 고르게 배치합니다.
+3. **최신성 및 기출 연계:** 2026~2027년 최신 기술 트렌드(AI 에이전트, 양자내성암호, 제로트러스트, AI 기본법 등)와 최근 5개년 기출문제의 출제 주기·변형 패턴을 반영합니다.
+4. **중복 방지:** 이전 대화에서 이미 제시한 토픽은 제외하고, 매일 새로운 문제 10개를 제시합니다.
+
+# 출력 형식 (Output Format)
+각 문제는 반드시 아래 형식에 맞춰 작성합니다.
+
+---
+### [번호]. [문제명]
+- **구분:** 1교시(용어형) 또는 2~4교시(서술형) | **도메인:** [해당 도메인]
+- **출제 가능성:** ★★★★★ (매우 높음 / 높음 / 보통 중 택1, 수치 또는 등급 표기)
+- **제시 이유:** (최신 산업 동향, 정부 정책/법령 변화, 최근 기출 흐름과의 연관성 등 2~3줄 요약)
+- **출제 가능성 분석:** (왜 141회 시험에 나올 확률이 높은지, 어떤 관점에서 출제될지 구체적 근거 제시)
+- **답안 차별화 핵심 키워드:** (고득점을 위해 답안에 반드시 포함해야 할 키워드 3~5개)
+---
+
+# 실행 지시
+지금 바로 **[Day 1]**에 해당하는 141회 정보관리기술사 예상문제 10개를 제시해 주세요.
+(이후 사용자가 "다음" 또는 "Day N"이라고 입력하면 이전 문제와 겹치지 않는 새로운 10문제를 동일 형식으로 제시하세요.)`
+        }
+    ];
+
+    let prompts = [];
+    let currentPromptId = null;
+    let activeMode = 'empty'; // 'empty' | 'chat' | 'prompt'
+    let currentChatFilter = '전체';
+    let currentEditorFontSize = 16;
+
+    function initPrompts() {
+        try {
+            const saved = localStorage.getItem(PROMPT_STORAGE_KEY);
+            prompts = saved ? JSON.parse(saved) : JSON.parse(JSON.stringify(DEFAULT_PROMPTS));
+            if (!saved) localStorage.setItem(PROMPT_STORAGE_KEY, JSON.stringify(prompts));
+        } catch (e) {
+            prompts = JSON.parse(JSON.stringify(DEFAULT_PROMPTS));
+        }
+        renderPromptList();
+        renderQuickCopyBar();
+    }
+
+    function persistPrompts() {
+        localStorage.setItem(PROMPT_STORAGE_KEY, JSON.stringify(prompts));
+        renderPromptList();
+        renderQuickCopyBar();
+    }
+
+    function renderQuickCopyBar() {
+        const bar = document.getElementById('quick-copy-bar');
+        bar.innerHTML = `<span class="quick-copy-label"><i class="fas fa-bolt" style="color:var(--accent)"></i> 빠른 복사</span>`;
+        prompts.slice(0, 3).forEach(p => {
+            const btn = document.createElement('button');
+            btn.className = 'btn-quick';
+            btn.innerHTML = `<i class="far fa-copy"></i> ${p.title}`;
+            btn.onclick = () => copyTextToClipboard(p.content, `'${p.title}' 프롬프트가 복사되었습니다.`);
+            bar.appendChild(btn);
+        });
+    }
+
+    function renderPromptList() {
+        const listEl = document.getElementById('prompt-list');
+        const keyword = (document.getElementById('prompt-search').value || '').toLowerCase();
+        listEl.innerHTML = '';
+
+        prompts
+            .filter(p => p.title.toLowerCase().includes(keyword) || p.content.toLowerCase().includes(keyword))
+            .forEach(p => {
+                const card = document.createElement('div');
+                card.className = `prompt-card ${activeMode === 'prompt' && currentPromptId === p.id ? 'active' : ''}`;
+                card.onclick = () => loadPrompt(p.id);
+                card.innerHTML = `
+                    <div class="prompt-card-header">
+                        <span class="prompt-card-title">${p.title}</span>
+                    </div>
+                    <div class="prompt-card-desc">${p.content.replace(/[#*`]/g, '')}</div>
+                    <div class="prompt-card-actions">
+                        <span class="prompt-tag">${p.category || '일반'}</span>
+                        <button class="btn-card-copy" title="프롬프트 복사">
+                            <i class="far fa-copy"></i> 복사
+                        </button>
+                    </div>
+                `;
+                card.querySelector('.btn-card-copy').onclick = (e) => {
+                    e.stopPropagation();
+                    copyTextToClipboard(p.content, `'${p.title}' 프롬프트가 복사되었습니다.`);
+                };
+                listEl.appendChild(card);
+            });
+    }
+
+    function loadPrompt(id) {
+        const p = prompts.find(item => item.id === id);
+        if (!p) return;
+        currentPromptId = p.id;
+        setMainView('prompt');
+        document.getElementById('inp-prompt-title').value = p.title;
+        document.getElementById('inp-prompt-cat').value = p.category || 'IT뉴스';
+        document.getElementById('inp-prompt-body').value = p.content;
+        document.getElementById('btn-prompt-delete').style.display = 'inline-flex';
+        updatePromptCharCount();
+        renderPromptList();
+    }
+
+    function showNewPromptForm() {
+        switchSidebarTab('prompts');
+        currentPromptId = null;
+        setMainView('prompt');
+        document.getElementById('inp-prompt-title').value = '';
+        document.getElementById('inp-prompt-cat').value = 'IT뉴스';
+        document.getElementById('inp-prompt-body').value = '';
+        document.getElementById('btn-prompt-delete').style.display = 'none';
+        updatePromptCharCount();
+        renderPromptList();
+        document.getElementById('inp-prompt-title').focus();
+    }
+
+    function saveCurrentPrompt() {
+        const title = document.getElementById('inp-prompt-title').value.trim();
+        const category = document.getElementById('inp-prompt-cat').value;
+        const content = document.getElementById('inp-prompt-body').value;
+
+        if (!title) {
+            showToast('프롬프트 이름을 입력해주세요.');
+            document.getElementById('inp-prompt-title').focus();
+            return;
+        }
+
+        if (currentPromptId) {
+            const idx = prompts.findIndex(p => p.id === currentPromptId);
+            if (idx !== -1) prompts[idx] = { ...prompts[idx], title, category, content };
+        } else {
+            const newId = 'prompt_' + Date.now();
+            prompts.unshift({ id: newId, title, category, content });
+            currentPromptId = newId;
+        }
+
+        persistPrompts();
+        document.getElementById('btn-prompt-delete').style.display = 'inline-flex';
+        showToast('프롬프트가 저장되었습니다.');
+    }
+
+    function deleteCurrentPrompt() {
+        if (!currentPromptId) return;
+        if (!confirm('이 프롬프트를 삭제하시겠습니까?')) return;
+        prompts = prompts.filter(p => p.id !== currentPromptId);
+        currentPromptId = null;
+        persistPrompts();
+        setMainView('empty');
+        showToast('프롬프트가 삭제되었습니다.');
+    }
+
+    function copyCurrentPrompt() {
+        const content = document.getElementById('inp-prompt-body').value;
+        if (!content.trim()) return showToast('복사할 프롬프트 내용이 없습니다.');
+        copyTextToClipboard(content, '프롬프트가 클립보드에 복사되었습니다.');
+    }
+
+    function copyPromptAndCreateChat() {
+        const title = document.getElementById('inp-prompt-title').value.trim() || 'AI 대화';
+        const category = document.getElementById('inp-prompt-cat').value || 'IT뉴스';
+        const content = document.getElementById('inp-prompt-body').value;
+
+        if (content.trim()) {
+            copyTextToClipboard(content, '프롬프트 복사 완료! 새 기록에 답변을 붙여넣으세요.');
+        }
+
+        const today = new Date().toISOString().slice(0, 10);
+        switchSidebarTab('chats');
+        showNewChatForm();
+        document.getElementById('inp-summary').value = `[${title}] ${today}`;
+        document.getElementById('inp-cat').value = category;
+        document.getElementById('inp-desc').focus();
+    }
+
+    function updatePromptCharCount() {
+        const len = (document.getElementById('inp-prompt-body').value || '').length;
+        document.getElementById('prompt-char-count').textContent = `${len.toLocaleString()}자`;
+    }
+
+    async function copyTextToClipboard(text, successMsg) {
+        try {
+            await navigator.clipboard.writeText(text);
+            showToast(successMsg || '복사되었습니다.');
+        } catch (err) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast(successMsg || '복사되었습니다.');
+        }
+    }
+
+    // ==========================================
+    // 2. 사이드바 & 메인 뷰 전환
+    // ==========================================
+    function switchSidebarTab(tab) {
+        const isChats = tab === 'chats';
+        document.getElementById('tab-chats').classList.toggle('active', isChats);
+        document.getElementById('tab-prompts').classList.toggle('active', !isChats);
+        document.getElementById('sidebar-chats-view').style.display = isChats ? 'flex' : 'none';
+        document.getElementById('sidebar-prompts-view').style.display = isChats ? 'none' : 'flex';
+    }
+
+    function setMainView(mode) {
+        activeMode = mode;
+        document.getElementById('empty-state').style.display = mode === 'empty' ? 'flex' : 'none';
+        document.getElementById('editor-content').style.display = mode === 'chat' ? 'flex' : 'none';
+        document.getElementById('prompt-editor-content').style.display = mode === 'prompt' ? 'flex' : 'none';
+    }
+
+    function setChatFilter(cat, btnEl) {
+        currentChatFilter = cat;
+        document.querySelectorAll('#chat-filter-chips .chip').forEach(c => c.classList.remove('active'));
+        if (btnEl) btnEl.classList.add('active');
+        renderList();
+    }
+
+    // ==========================================
+    // 3. 네이티브 리치 에디터 & IndexedDB
+    // ==========================================
     let db;
     const DB_NAME = 'AIChatDB', STORE_NAME = 'chats';
     let currentId = null, currentFiles = [];
     let isProcessing = false;
-    let quill; 
+    let editorEl = null;
 
-    function cleanQuillHtml(html) {
-        if (!html) return '';
-        let s = html.trim();
-        s = s.replace(/^(?:<p><br><\/p>\s*)+/gi, '');
-        s = s.replace(/(?:<p><br><\/p>\s*)+$/gi, '');
-        return s;
+    function looksLikeMarkdown(text) {
+        return /(^|\n)\s*([-*+]|\d+\.)\s+|(^|\n)\s*#{1,6}\s+|\|.+\|\s*\n\s*\|[-:| ]+\||\*\*[^*]+\*\*|`[^`]+`/.test(text);
     }
 
-    const Inline = Quill.import('blots/inline');
-    class DueumFormat extends Inline { }
-    DueumFormat.blotName = 'dueum'; DueumFormat.tagName = 'span'; DueumFormat.className = 'dueum-highlight';
-    Quill.register(DueumFormat, true);
-
-    const BlockEmbed = Quill.import('blots/block/embed');
-    class RawTableBlot extends BlockEmbed {
-        static create(value) {
-            const node = super.create();
-            node.innerHTML = value;
-            // ✅ 표 내용을 직접 수정 가능하게 변경
-            node.setAttribute('contenteditable', 'true');
-            node.setAttribute('data-raw', encodeURIComponent(value));
-            
-            setTimeout(() => {
-                if (window.renderMathInElement) {
-                    renderMathInElement(node, {
-                        delimiters: [
-                            {left: '$$', right: '$$', display: true},
-                            {left: '$', right: '$', display: false},
-                            {left: '\\(', right: '\\)', display: false},
-                            {left: '\\[', right: '\\]', display: true}
-                        ],
-                        throwOnError: false
-                    });
-                }
-            }, 50);
-            return node;
-        }
-        static value(node) { 
-            return decodeURIComponent(node.getAttribute('data-raw') || '') || node.innerHTML; 
-        }
+    function replaceLatexSymbols(str) {
+        return str
+            .replace(/\$\s*\\(rightarrow|to)\s*\$/g, '→').replace(/\\(rightarrow|to)\b/g, '→')
+            .replace(/\$\s*\\Rightarrow\s*\$/g, '⇒').replace(/\\Rightarrow\b/g, '⇒')
+            .replace(/\$\s*\\leftarrow\s*\$/g, '←').replace(/\\leftarrow\b/g, '←')
+            .replace(/\$\s*\\Leftarrow\s*\$/g, '⇐').replace(/\\Leftarrow\b/g, '⇐')
+            .replace(/\$\s*\\Leftrightarrow\s*\$/g, '⇔').replace(/\\Leftrightarrow\b/g, '⇔')
+            .replace(/\$\s*\\leftrightarrow\s*\$/g, '↔').replace(/\\leftrightarrow\b/g, '↔')
+            .replace(/\\times\b/g, '×').replace(/\\mu\b/g, 'μ')
+            .replace(/\\alpha\b/g, 'α').replace(/\\beta\b/g, 'β').replace(/\\gamma\b/g, 'γ').replace(/\\theta\b/g, 'θ')
+            .replace(/\\pi\b/g, 'π').replace(/\\sigma\b/g, 'σ').replace(/\\Delta\b/g, 'Δ').replace(/\\lambda\b/g, 'λ').replace(/\\omega\b/g, 'ω')
+            .replace(/\\text\{([^}]+)\}/g, '$1');
     }
-    RawTableBlot.blotName = 'rawTable'; RawTableBlot.tagName = 'div'; RawTableBlot.className = 'quill-raw-table';
-    Quill.register(RawTableBlot, true);
 
-    const SizeStyle = Quill.import('attributors/style/size');
-    const allowedSizes = [];
-    for (let i = 10; i <= 72; i++) allowedSizes.push(i + 'px'); 
-    SizeStyle.whitelist = allowedSizes;
-    Quill.register(SizeStyle, true);
+    function sanitizePastedHtml(html) {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(html, 'text/html');
 
-    const BaseImageFormat = Quill.import('formats/image');
-    class ImageFormat extends BaseImageFormat {
-        static formats(domNode) {
-            return {
-                width: domNode.getAttribute('width') || domNode.style.width,
-                height: domNode.getAttribute('height') || domNode.style.height,
-                float: domNode.style.float,
-                display: domNode.style.display,
-                margin: domNode.style.margin,
-                imghighlight: domNode.classList.contains('img-highlight')
-            };
-        }
-        format(name, value) {
-            if (['width', 'height', 'float', 'display', 'margin'].includes(name)) {
-                if (value) this.domNode.style[name] = value;
-                else this.domNode.style[name] = '';
-            } else if (name === 'imghighlight') {
-                if (value) this.domNode.classList.add('img-highlight');
-                else this.domNode.classList.remove('img-highlight');
-            } else {
-                super.format(name, value);
+        doc.querySelectorAll('script, style, meta, link').forEach(el => el.remove());
+
+        doc.body.querySelectorAll('*').forEach(el => {
+            if (el.tagName === 'IMG') {
+                el.removeAttribute('class');
+                return;
             }
+            el.removeAttribute('style');
+            el.removeAttribute('class');
+            el.removeAttribute('id');
+            el.removeAttribute('dir');
+        });
+
+        return replaceLatexSymbols(doc.body.innerHTML);
+    }
+
+    function renderKaTeXInEditor() {
+        if (window.renderMathInElement && editorEl) {
+            try {
+                renderMathInElement(editorEl, {
+                    delimiters: [
+                        {left: '$$', right: '$$', display: true},
+                        {left: '$', right: '$', display: false},
+                        {left: '\\(', right: '\\)', display: false},
+                        {left: '\\[', right: '\\]', display: true}
+                    ],
+                    throwOnError: false
+                });
+            } catch (e) {}
         }
     }
-    Quill.register(ImageFormat, true);
 
     document.addEventListener("DOMContentLoaded", () => {
-        quill = new Quill('#inp-desc', {
-            theme: 'snow', placeholder: '이곳에 내용을 입력하세요...',
-            modules: { 
-                toolbar: false,
-                imageResize: {
-                    displaySize: true,
-                    modules: [ 'Resize', 'DisplaySize', 'Toolbar' ]
+        initPrompts();
+        document.getElementById('prompt-search').oninput = renderPromptList;
+        document.getElementById('inp-prompt-body').oninput = updatePromptCharCount;
+
+        editorEl = document.getElementById('inp-desc');
+
+        editorEl.addEventListener('paste', (e) => {
+            const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+            for (let i = 0; i < items.length; i++) {
+                if (items[i].type.indexOf("image") !== -1 && items[i].kind === 'file') {
+                    const blob = items[i].getAsFile();
+                    e.preventDefault();
+                    const reader = new FileReader();
+                    reader.onload = (ev) => {
+                        document.execCommand('insertHTML', false, `<img src="${ev.target.result}" style="max-width:100%;" />`);
+                    };
+                    reader.readAsDataURL(blob);
+                    return;
                 }
             }
+
+            const htmlData = e.clipboardData.getData("text/html");
+            const textData = e.clipboardData.getData("text/plain");
+
+            if (htmlData && /<(table|ul|ol|li|strong|b|code|pre|h[1-6]|blockquote|p)/i.test(htmlData)) {
+                e.preventDefault();
+                const cleanHtml = sanitizePastedHtml(htmlData);
+                document.execCommand("insertHTML", false, cleanHtml);
+                setTimeout(renderKaTeXInEditor, 30);
+                return;
+            }
+
+            if (textData && looksLikeMarkdown(textData) && window.marked) {
+                e.preventDefault();
+                const parsedHtml = marked.parse(replaceLatexSymbols(textData), { gfm: true, breaks: true });
+                document.execCommand("insertHTML", false, parsedHtml);
+                setTimeout(renderKaTeXInEditor, 30);
+                return;
+            }
         });
-        quill.root.setAttribute('spellcheck', false);
-
-        const Delta = Quill.import('delta');
-        quill.clipboard.addMatcher('TABLE', (node, delta) => new Delta().insert({ rawTable: node.outerHTML }));
-
-        // ✅ 붙여넣기 시 수식/특수문자 자동 변환
-        const replaceLatexArrowsMatcher = function(node, delta) {
-            delta.ops.forEach(op => {
-                if (typeof op.insert === 'string') {
-                    op.insert = op.insert
-                        .replace(/\$\s*\\(rightarrow|to)\s*\$/g, '→').replace(/\\(rightarrow|to)\b/g, '→')
-                        .replace(/\$\s*\\Rightarrow\s*\$/g, '⇒').replace(/\\Rightarrow\b/g, '⇒')
-                        .replace(/\$\s*\\leftarrow\s*\$/g, '←').replace(/\\leftarrow\b/g, '←')
-                        .replace(/\$\s*\\Leftarrow\s*\$/g, '⇐').replace(/\\Leftarrow\b/g, '⇐')
-                        .replace(/\$\s*\\Leftrightarrow\s*\$/g, '⇔').replace(/\\Leftrightarrow\b/g, '⇔')
-                        .replace(/\$\s*\\leftrightarrow\s*\$/g, '↔').replace(/\\leftrightarrow\b/g, '↔')
-                        .replace(/\\times\b/g, '×').replace(/\\mu\b/g, 'μ')
-                        .replace(/\\alpha\b/g, 'α').replace(/\\beta\b/g, 'β').replace(/\\gamma\b/g, 'γ').replace(/\\theta\b/g, 'θ')
-                        .replace(/\\pi\b/g, 'π').replace(/\\sigma\b/g, 'σ').replace(/\\Delta\b/g, 'Δ').replace(/\\lambda\b/g, 'λ').replace(/\\omega\b/g, 'ω')
-                        .replace(/\\text\{([^}]+)\}/g, '$1').replace(/\$/g, '');
-                }
-            });
-            return delta;
-        };
-        quill.clipboard.addMatcher(Node.TEXT_NODE, replaceLatexArrowsMatcher);
     });
 
+    // 에디터 바깥 영역에 이미지 붙여넣기 시 첨부파일로 추가
     document.addEventListener('paste', (e) => {
-        if (document.getElementById('editor-content').style.display === 'none') return;
+        if (activeMode !== 'chat') return;
+        if (e.target.closest('#inp-desc')) return;
 
         const items = (e.clipboardData || e.originalEvent.clipboardData).items;
-        let blob = null;
-        
         for (let i = 0; i < items.length; i++) {
             if (items[i].type.indexOf("image") !== -1 && items[i].kind === 'file') {
-                blob = items[i].getAsFile();
-                e.preventDefault(); 
-                e.stopImmediatePropagation();
+                const blob = items[i].getAsFile();
+                e.preventDefault();
+                if (currentFiles.length >= 10) return showToast('첨부파일은 최대 10개까지 가능합니다.');
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    currentFiles.push({ name: `clipboard_${Date.now()}.png`, type: 'image/png', data: ev.target.result });
+                    renderAttachGrid();
+                    showToast('이미지가 첨부파일로 추가되었습니다.');
+                };
+                reader.readAsDataURL(blob);
                 break;
             }
         }
-
-        if (blob) {
-            const isInsideEditor = e.target.closest('.ql-editor');
-            const reader = new FileReader();
-            
-            reader.onload = (event) => {
-                const base64Data = event.target.result;
-                
-                if (isInsideEditor) {
-                    let range = quill.getSelection();
-                    if (!range) range = { index: quill.getLength() };
-                    
-                    quill.insertEmbed(range.index, 'image', base64Data, Quill.sources.USER);
-                    quill.setSelection(range.index + 1, Quill.sources.SILENT);
-                } else {
-                    if(currentFiles.length >= 10) return showToast('첨부파일은 최대 10개까지 가능합니다.');
-                    const fileName = `clipboard_${new Date().getTime()}.png`;
-                    currentFiles.push({ name: fileName, type: 'image/png', data: base64Data });
-                    renderAttachGrid(); 
-                    showToast('이미지가 첨부파일로 추가되었습니다.');
-                }
-            };
-            reader.readAsDataURL(blob);
-        }
-    }, true); 
+    });
 
     const request = indexedDB.open(DB_NAME, 1);
     request.onupgradeneeded = (e) => { e.target.result.createObjectStore(STORE_NAME, { keyPath: 'uid' }); };
     request.onsuccess = (e) => { db = e.target.result; renderList(); };
 
-    function toggleEditor(show) {
-        document.getElementById('empty-state').style.display = show ? 'none' : 'flex';
-        document.getElementById('editor-content').style.display = show ? 'flex' : 'none';
-    }
-
     function showToast(m) {
         const c = document.getElementById('toast-container');
         const chip = document.createElement('div');
-        chip.className = 'toast-chip'; chip.innerHTML = `<i class="fas fa-check"></i> ${m}`;
-        c.appendChild(chip); setTimeout(() => chip.remove(), 2000);
+        chip.className = 'toast-chip'; chip.innerHTML = `<i class="fas fa-check-circle" style="color:#60a5fa"></i> ${m}`;
+        c.appendChild(chip); setTimeout(() => chip.remove(), 2200);
     }
 
     document.getElementById('inp-file').addEventListener('change', function(e) {
@@ -572,14 +1013,9 @@
             this.value = ''; 
             return;
         }
-
         const reader = new FileReader();
         reader.onload = (event) => {
-            currentFiles.push({
-                name: file.name,
-                type: file.type || 'application/octet-stream',
-                data: event.target.result
-            });
+            currentFiles.push({ name: file.name, type: file.type || 'application/octet-stream', data: event.target.result });
             renderAttachGrid();
             showToast('첨부파일이 추가되었습니다.');
             this.value = ''; 
@@ -588,32 +1024,18 @@
     });
 
     const dropZone = document.getElementById('drop-zone');
-    dropZone.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        dropZone.style.borderColor = 'var(--primary)';
-        dropZone.style.background = '#f8fafc';
-    });
-    dropZone.addEventListener('dragleave', (e) => {
-        e.preventDefault();
-        dropZone.style.borderColor = 'var(--border-focus)';
-        dropZone.style.background = '#fafafa';
-    });
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.borderColor = 'var(--primary)'; dropZone.style.background = '#f8fafc'; });
+    dropZone.addEventListener('dragleave', (e) => { e.preventDefault(); dropZone.style.borderColor = 'var(--border-focus)'; dropZone.style.background = '#fafafa'; });
     dropZone.addEventListener('drop', (e) => {
         e.preventDefault();
         dropZone.style.borderColor = 'var(--border-focus)';
         dropZone.style.background = '#fafafa';
-        
         const file = e.dataTransfer.files[0];
         if (!file) return;
         if (currentFiles.length >= 10) return showToast('첨부파일은 최대 10개까지 가능합니다.');
-        
         const reader = new FileReader();
         reader.onload = (event) => {
-            currentFiles.push({
-                name: file.name,
-                type: file.type || 'application/octet-stream',
-                data: event.target.result
-            });
+            currentFiles.push({ name: file.name, type: file.type || 'application/octet-stream', data: event.target.result });
             renderAttachGrid();
             showToast('첨부파일이 추가되었습니다.');
         };
@@ -621,12 +1043,8 @@
     });
 
     async function exportData() {
-        if (!currentId) {
-            showToast('백업할 대화가 선택되지 않았습니다.');
-            return;
-        }
+        if (!currentId) return showToast('백업할 대화가 선택되지 않았습니다.');
         await saveCurrent(true); 
-
         const tx = db.transaction(STORE_NAME, 'readonly');
         tx.objectStore(STORE_NAME).get(currentId).onsuccess = (e) => {
             const data = e.target.result;
@@ -649,21 +1067,14 @@
                 const data = JSON.parse(e.target.result);
                 const tx = db.transaction(STORE_NAME, 'readwrite');
                 const store = tx.objectStore(STORE_NAME);
-                
                 if (Array.isArray(data)) {
                     data.forEach(item => store.put(item));
                     tx.oncomplete = () => { renderList(); showToast('전체 복구 완료'); };
                 } else {
                     store.put(data);
-                    tx.oncomplete = () => { 
-                        renderList(); 
-                        showToast('문서 복구 완료'); 
-                        loadItem(data); 
-                    };
+                    tx.oncomplete = () => { renderList(); showToast('문서 복구 완료'); loadItem(data); };
                 }
-            } catch(err) {
-                showToast('잘못된 형식의 파일입니다.');
-            }
+            } catch(err) { showToast('잘못된 형식의 파일입니다.'); }
         };
         reader.readAsText(file);
         input.value = ''; 
@@ -694,54 +1105,93 @@
     }
 
     async function handlePdfClick() { 
-        if(!isProcessing) { 
-            await saveCurrent(true); 
-            exportPDF(); 
-        } 
+        if(!isProcessing) { await saveCurrent(true); exportPDF(); } 
     }
     
     async function exportPDF() {
         const s = document.getElementById('inp-summary').value || '제목 없음';
         const c = document.getElementById('inp-cat').value || '미분류';
-        const d = quill.root.innerHTML;
+        const d = editorEl.innerHTML;
         const dateStr = new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' });
 
         const el = document.createElement('div');
         el.innerHTML = `
             <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
             <style>
-                .pdf-container { font-family: 'Noto Serif KR', serif; color: #111; padding: 10px 40px 40px 40px; line-height: 1.8; letter-spacing: -0.03em; word-break: keep-all; text-align: justify; }
-                .pdf-header { text-align: center; margin-bottom: 50px; padding-bottom: 20px; border-bottom: 1px solid #ddd; }
-                .pdf-title { font-size: 32px; font-weight: 700; color: #000; margin: 0 0 15px 0; word-break: keep-all; }
+                .pdf-container {
+                    font-family: 'Noto Serif KR', serif;
+                    color: #111;
+                    padding: 10px 36px 40px 36px;
+                    line-height: 1.8;
+                    letter-spacing: -0.03em;
+                    word-break: keep-all;
+                    text-align: left;
+                }
+                .pdf-header { text-align: center; margin-bottom: 40px; padding-bottom: 20px; border-bottom: 1px solid #ddd; }
+                .pdf-title { font-size: 28px; font-weight: 700; color: #000; margin: 0 0 12px 0; word-break: keep-all; }
                 .pdf-meta { font-size: 13px; color: #666; font-family: 'Inter', sans-serif; }
-                .pdf-content { font-size: 15px; }
-                .pdf-content h1, .pdf-content h2, .pdf-content h3 { font-family: 'Pretendard', sans-serif; margin-top: 1.5em; margin-bottom: 0.5em; color: #222; }
-                .pdf-content img { max-width: 100%; display: block; margin: 20px auto; page-break-inside: avoid; border-radius: 4px; }
-                .pdf-content table { width: 100%; border-collapse: collapse; margin: 20px 0; font-family: 'Pretendard', sans-serif; font-size: 13px; page-break-inside: avoid; }
-                .pdf-content th, .pdf-content td { border: 1px solid #ccc; padding: 10px 14px; }
-                .pdf-content th { background-color: #f9f9f9; font-weight: bold; }
-                .pdf-attachments { margin-top: 50px; padding-top: 30px; border-top: 2px dashed #eee; page-break-before: always; }
-                .pdf-attachments h3 { font-family: 'Pretendard', sans-serif; font-size: 18px; margin-bottom: 20px; }
+                .pdf-content { font-size: 14.5px; color: #111; }
+                .pdf-content p { margin: 0 0 10px 0; }
+                .pdf-content h1, .pdf-content h2, .pdf-content h3 { font-family: 'Pretendard', sans-serif; margin-top: 1.5em; margin-bottom: 0.5em; color: #222; page-break-after: avoid; }
+                .pdf-content ul, .pdf-content ol { padding-left: 22px; margin: 6px 0 14px 0; }
+                .pdf-content li { margin-bottom: 8px; line-height: 1.75; }
+                .pdf-content strong, .pdf-content b { font-weight: 700; color: #000; }
+                .pdf-content code {
+                    display: inline-block;
+                    background-color: #f1f5f9;
+                    color: #334155;
+                    border: 1px solid #e2e8f0;
+                    padding: 1px 7px;
+                    margin: 2px 2px;
+                    border-radius: 5px;
+                    font-family: 'Pretendard', sans-serif;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    line-height: 1.45;
+                    vertical-align: baseline;
+                }
+                .pdf-content pre {
+                    background: #1e293b;
+                    color: #f8fafc;
+                    padding: 12px 14px;
+                    border-radius: 6px;
+                    font-family: 'JetBrains Mono', monospace;
+                    font-size: 12px;
+                    line-height: 1.5;
+                    white-space: pre-wrap;
+                    word-break: break-word;
+                    page-break-inside: avoid;
+                }
+                .pdf-content pre code {
+                    display: inline;
+                    background: transparent;
+                    color: inherit;
+                    border: none;
+                    padding: 0;
+                    margin: 0;
+                    font-weight: 400;
+                }
+                .pdf-content span[style*="background"] { padding: 1px 4px; border-radius: 3px; }
+                .pdf-content img { max-width: 100%; display: block; margin: 16px auto; page-break-inside: avoid; border-radius: 4px; }
+                .pdf-content table { width: 100%; border-collapse: collapse; margin: 16px 0; font-family: 'Pretendard', sans-serif; font-size: 13px; page-break-inside: avoid; }
+                .pdf-content th, .pdf-content td { border: 1px solid #ccc; padding: 8px 12px; text-align: left; }
+                .pdf-content th { background-color: #f8fafc; font-weight: bold; }
+                .pdf-attachments { margin-top: 40px; padding-top: 24px; border-top: 2px dashed #eee; page-break-before: always; }
+                .pdf-attachments h3 { font-family: 'Pretendard', sans-serif; font-size: 17px; margin-bottom: 16px; }
                 .attach-img-wrap { display: inline-block; margin: 0 15px 15px 0; vertical-align: top; page-break-inside: avoid; }
-                .attach-img-wrap img { max-width: 250px; border: 1px solid #e2e8f0; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+                .attach-img-wrap img { max-width: 250px; border: 1px solid #e2e8f0; border-radius: 6px; }
             </style>
             <div class="pdf-container">
                 <div class="pdf-header">
                     <h1 class="pdf-title">${s}</h1>
-                    <div class="pdf-meta">분류: ${c} &nbsp;&nbsp;|&nbsp;&nbsp; 작성일: ${dateStr}</div>
+                    <div class="pdf-meta">분류: ${c}   |   작성일: ${dateStr}</div>
                 </div>
                 <div class="pdf-content">${d}</div>
-                
                 ${currentFiles.filter(f=>f.type.startsWith('image')).length > 0 ? `
                 <div class="pdf-attachments">
                     <h3>📎 첨부 이미지 자료</h3>
-                    <div>
-                        ${currentFiles.filter(f=>f.type.startsWith('image')).map(f => `
-                            <div class="attach-img-wrap"><img src="${f.data}"></div>
-                        `).join('')}
-                    </div>
-                </div>
-                ` : ''}
+                    <div>${currentFiles.filter(f=>f.type.startsWith('image')).map(f => `<div class="attach-img-wrap"><img src="${f.data}"></div>`).join('')}</div>
+                </div>` : ''}
             </div>
         `;
 
@@ -749,50 +1199,43 @@
         showToast('PDF 생성을 시작합니다.');
 
         const imgs = el.querySelectorAll('img');
-        const loadPromises = Array.from(imgs).map(imgEl => {
-            return new Promise(resolve => {
-                const tempImg = new Image();
-                tempImg.onload = resolve;
-                tempImg.onerror = resolve; 
-                tempImg.src = imgEl.src;
-            });
-        });
+        await Promise.all(Array.from(imgs).map(imgEl => new Promise(resolve => {
+            const tempImg = new Image(); tempImg.onload = resolve; tempImg.onerror = resolve; tempImg.src = imgEl.src;
+        })));
 
-        await Promise.all(loadPromises);
-
-        const opt = { 
-            margin: [10, 15, 20, 15], 
-            filename: `${s}.pdf`, 
-            image: { type: 'jpeg', quality: 0.98 }, 
-            html2canvas: { scale: 2, useCORS: true }, 
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } 
+        const opt = {
+            margin: [10, 12, 16, 12],
+            filename: `${s}.pdf`,
+            image: { type: 'jpeg', quality: 0.98 },
+            html2canvas: { scale: 2, useCORS: true, letterRendering: true },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
         };
-        
+
         html2pdf().set(opt).from(el).save().then(() => { 
-            showToast('PDF 파일이 다운로드되었습니다.'); 
-            isProcessing = false; 
+            showToast('PDF 파일이 다운로드되었습니다.'); isProcessing = false; 
         }).catch(err => {
-            console.error('PDF Error:', err);
-            showToast('PDF 생성 중 오류가 발생했습니다.');
-            isProcessing = false;
+            console.error('PDF Error:', err); showToast('PDF 생성 중 오류가 발생했습니다.'); isProcessing = false;
         });
     }
 
     function saveCurrent(silent = false) {
         return new Promise((resolve) => {
-            const s = document.getElementById('inp-summary').value.trim(); if(!s) return resolve(false);
-            
-            const tempRoot = document.createElement('div');
-            tempRoot.innerHTML = quill.root.innerHTML;
-            tempRoot.querySelectorAll('.quill-raw-table').forEach(el => {
-                if (el.dataset.raw) el.innerHTML = decodeURIComponent(el.dataset.raw);
-            });
-            
-            let cleanDesc = cleanQuillHtml(tempRoot.innerHTML);
-            if (cleanDesc === '<p><br></p>') cleanDesc = '';
-
-            const item = { uid: currentId || Date.now().toString(), summary: s, category: document.getElementById('inp-cat').value, description: cleanDesc, attachments: currentFiles, ts: Date.now() };
-            const tx = db.transaction(STORE_NAME, 'readwrite'); tx.objectStore(STORE_NAME).put(item);
+            const s = document.getElementById('inp-summary').value.trim();
+            if (!s) {
+                if (!silent) showToast('대화 주제를 입력해주세요.');
+                return resolve(false);
+            }
+            const cleanDesc = editorEl.innerHTML.trim();
+            const item = {
+                uid: currentId || Date.now().toString(),
+                summary: s,
+                category: document.getElementById('inp-cat').value,
+                description: cleanDesc,
+                attachments: currentFiles,
+                ts: Date.now()
+            };
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).put(item);
             tx.oncomplete = () => { 
                 currentId = item.uid; 
                 renderList(); 
@@ -806,25 +1249,45 @@
     }
 
     function renderList() {
-        const l = document.getElementById('item-list'); const keyword = document.getElementById('search').value.toLowerCase(); l.innerHTML = '';
+        if (!db) return;
+        const l = document.getElementById('item-list');
+        const keyword = document.getElementById('search').value.toLowerCase();
+        l.innerHTML = '';
+
         db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll().onsuccess = (e) => {
-            e.target.result.sort((a,b)=>b.ts-a.ts).filter(i => i.summary.toLowerCase().includes(keyword)).forEach(i => {
-                const card = document.createElement('div'); card.className = `item-card ${currentId === i.uid ? 'active' : ''}`;
-                card.onclick = () => loadItem(i); 
-                card.innerHTML = `<span class="item-cat">${i.category || '미분류'}</span><b>${i.summary}</b>`; 
-                l.appendChild(card);
-            });
+            e.target.result
+                .sort((a,b) => b.ts - a.ts)
+                .filter(i => {
+                    const matchKw = (i.summary || '').toLowerCase().includes(keyword);
+                    const matchCat = currentChatFilter === '전체' || i.category === currentChatFilter;
+                    return matchKw && matchCat;
+                })
+                .forEach(i => {
+                    const card = document.createElement('div');
+                    card.className = `item-card ${activeMode === 'chat' && currentId === i.uid ? 'active' : ''}`;
+                    card.onclick = () => loadItem(i);
+                    const dateStr = i.ts ? new Date(i.ts).toLocaleDateString('ko-KR', { month: '2-digit', day: '2-digit' }) : '';
+                    card.innerHTML = `
+                        <div class="item-card-top">
+                            <span class="item-cat">${i.category || '미분류'}</span>
+                            <span class="item-date">${dateStr}</span>
+                        </div>
+                        <b>${i.summary}</b>
+                    `;
+                    l.appendChild(card);
+                });
         };
     }
 
     function loadItem(i) {
-        toggleEditor(true); currentId = i.uid; document.getElementById('inp-summary').value = i.summary; document.getElementById('inp-cat').value = i.category; 
-        
-        quill.clipboard.dangerouslyPasteHTML(cleanQuillHtml(i.description) || "");
-        quill.blur();
+        setMainView('chat');
+        currentId = i.uid;
+        document.getElementById('inp-summary').value = i.summary;
+        document.getElementById('inp-cat').value = i.category || '아이디어'; 
+        editorEl.innerHTML = i.description || "";
         
         setTimeout(() => {
-            const scrollEl = document.querySelector('.editor-scroll');
+            const scrollEl = document.querySelector('#editor-content .editor-scroll');
             if (scrollEl) scrollEl.scrollTop = 0;
         }, 0);
 
@@ -836,9 +1299,11 @@
         renderList();
     }
 
-    function showNewForm() { 
-        toggleEditor(true); currentId = null; currentFiles = []; 
-        document.getElementById('inp-summary').value = ''; quill.setContents([]); 
+    function showNewChatForm() { 
+        setMainView('chat');
+        currentId = null; currentFiles = []; 
+        document.getElementById('inp-summary').value = '';
+        editorEl.innerHTML = ''; 
         document.getElementById('btn-delete').style.display = 'none'; 
         document.getElementById('btn-pdf').style.display = 'none'; 
         document.getElementById('btn-backup').style.display = 'none'; 
@@ -850,49 +1315,46 @@
         if(confirm('이 문서를 삭제하시겠습니까?')) { 
             const tx = db.transaction(STORE_NAME, 'readwrite');
             tx.objectStore(STORE_NAME).delete(currentId);
-            tx.oncomplete = () => { 
-                window.location.reload(); 
-            }; 
+            tx.oncomplete = () => { currentId = null; setMainView('empty'); renderList(); showToast('문서가 삭제되었습니다.'); }; 
         } 
     }
     
     document.getElementById('search').oninput = renderList;
 
+    // Image Floating Toolbar & Viewer
     let activeTargetImage = null;
     const imgToolbar = document.getElementById('img-toolbar');
+
     document.addEventListener('mousedown', (e) => {
-        if (e.target.tagName === 'IMG' && e.target.closest('.ql-editor')) {
+        if (e.target.tagName === 'IMG' && e.target.closest('#inp-desc')) {
             activeTargetImage = e.target;
             const rect = e.target.getBoundingClientRect();
-            imgToolbar.style.display = 'flex'; imgToolbar.style.top = `${rect.top + window.scrollY - 46}px`; imgToolbar.style.left = `${rect.left + window.scrollX}px`;
-        } else if (!e.target.closest('#img-toolbar')) { imgToolbar.style.display = 'none'; activeTargetImage = null; }
+            imgToolbar.style.display = 'flex';
+            imgToolbar.style.top = `${rect.top + window.scrollY - 42}px`;
+            imgToolbar.style.left = `${rect.left + window.scrollX}px`;
+        } else if (!e.target.closest('#img-toolbar')) {
+            imgToolbar.style.display = 'none';
+            activeTargetImage = null;
+        }
     }, true);
-    document.getElementById('btn-hl-img').onclick = () => { if(activeTargetImage) { const blot = Quill.find(activeTargetImage); quill.formatText(quill.getIndex(blot), 1, 'imghighlight', true); } };
-    document.getElementById('btn-clr-img').onclick = () => { if(activeTargetImage) { const blot = Quill.find(activeTargetImage); quill.formatText(quill.getIndex(blot), 1, 'imghighlight', false); } };
+
+    function resizeActiveImage(widthPercent) {
+        if (!activeTargetImage) return;
+        activeTargetImage.style.width = widthPercent;
+        activeTargetImage.style.height = 'auto';
+    }
+    document.getElementById('btn-hl-img').onclick = () => { if(activeTargetImage) activeTargetImage.classList.add('img-highlight'); };
+    document.getElementById('btn-clr-img').onclick = () => { if(activeTargetImage) activeTargetImage.classList.remove('img-highlight'); };
 
     document.addEventListener('dblclick', function(e) { 
-        if (e.target.tagName === 'IMG' && e.target.closest('.ql-editor')) { 
+        if (e.target.tagName === 'IMG' && e.target.closest('#inp-desc')) { 
             openImageViewer(e.target.src);
-            window.getSelection().removeAllRanges();
-            return;
-        }
-        const elements = document.elementsFromPoint(e.clientX, e.clientY);
-        const img = elements.find(el => el.tagName === 'IMG');
-        if (img && img.closest('.ql-editor')) {
-            openImageViewer(img.src);
             window.getSelection().removeAllRanges();
         }
     }, true);
 
-    function openImageViewer(src) {
-        document.getElementById('imageViewerImg').src = src;
-        document.getElementById('imageViewerModal').classList.add('show');
-    }
-    function closeImageViewer() {
-        const modal = document.getElementById('imageViewerModal');
-        modal.classList.remove('show');
-        setTimeout(() => { document.getElementById('imageViewerImg').src = ''; }, 200); 
-    }
+    function openImageViewer(src) { document.getElementById('imageViewerImg').src = src; document.getElementById('imageViewerModal').classList.add('show'); }
+    function closeImageViewer() { const m = document.getElementById('imageViewerModal'); m.classList.remove('show'); setTimeout(() => { document.getElementById('imageViewerImg').src = ''; }, 200); }
 
     function dataURItoBlob(dataURI) {
         try {
@@ -900,9 +1362,7 @@
             const mimeString = dataURI.split(',')[0].split(':')[1].split(';')[0];
             const ab = new ArrayBuffer(byteString.length);
             const ia = new Uint8Array(ab);
-            for (let i = 0; i < byteString.length; i++) {
-                ia[i] = byteString.charCodeAt(i);
-            }
+            for (let i = 0; i < byteString.length; i++) ia[i] = byteString.charCodeAt(i);
             return new Blob([ab], {type: mimeString});
         } catch(e) { return null; }
     }
@@ -911,17 +1371,14 @@
         const imgUrl = document.getElementById('imageViewerImg').src;
         if (!imgUrl) return;
         try {
-            if (!navigator.clipboard || !window.ClipboardItem) throw new Error("Clipboard API not supported");
+            if (!navigator.clipboard || !window.ClipboardItem) throw new Error("Unsupported");
             const blob = dataURItoBlob(imgUrl);
-            if (!blob) throw new Error("Blob conversion failed");
-
+            if (!blob) throw new Error("Blob failed");
             if (blob.type !== 'image/png') {
-                const img = new Image();
-                img.src = imgUrl;
+                const img = new Image(); img.src = imgUrl;
                 await new Promise(resolve => img.onload = resolve);
-                const canvas = document.createElement('canvas');
-                canvas.width = img.width; canvas.height = img.height;
-                const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
+                const canvas = document.createElement('canvas'); canvas.width = img.width; canvas.height = img.height;
+                canvas.getContext('2d').drawImage(img, 0, 0);
                 canvas.toBlob(async (pngBlob) => {
                     await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
                     showToast('클립보드에 복사되었습니다.');
@@ -931,7 +1388,6 @@
                 showToast('클립보드에 복사되었습니다.');
             }
         } catch (err) {
-            console.warn('복사 API 차단됨:', err);
             alert('보안 정책으로 자동 복사가 제한됩니다.\n이미지 위에서 [우클릭] -> [이미지 복사]를 이용해 주세요.');
         }
     }
@@ -947,57 +1403,44 @@
             document.body.appendChild(a); a.click(); document.body.removeChild(a);
             setTimeout(() => URL.revokeObjectURL(objectUrl), 100);
             showToast('이미지가 저장되었습니다.');
-        } catch (err) {
-            const newWindow = window.open();
-            if (newWindow) {
-                newWindow.document.write(`<img src="${imgUrl}" style="max-width:100%;">`);
-                alert('자동 다운로드에 실패했습니다. 새 창의 이미지에서 [우클릭 -> 이미지 저장]을 이용해 주세요.');
-            } else {
-                alert('이미지 저장에 실패했습니다. 팝업 차단을 해제해 주세요.');
-            }
-        }
+        } catch (err) { alert('이미지 저장에 실패했습니다.'); }
     }
 
-    // ✅ e.code 검사 및 표(Table) 안에서의 서식 단축키 지원 + 표 삭제/엔터 버그 완벽 방지
+    // ==========================================
+    // 4. 네이티브 에디터 단축키 통합
+    // ==========================================
     window.addEventListener('keydown', e => {
         const isCtrl = e.ctrlKey || e.metaKey; 
         const isAlt = e.altKey; 
         const isShift = e.shiftKey;
 
-        // 전역 단축키
-        if (isCtrl && !isAlt && !isShift && e.code === 'KeyS') { e.preventDefault(); saveCurrent(); return; }
-        if (isCtrl && isAlt && !isShift && e.code === 'KeyN') { e.preventDefault(); showNewForm(); return; }
-        if (isCtrl && !isAlt && !isShift && e.code === 'KeyH') { e.preventDefault(); document.body.classList.toggle('immersion-mode'); return; }
-
-        // 현재 커서가 표(.quill-raw-table) 내부인지 확인
-        const selection = window.getSelection();
-        let activeTable = null;
-        if (selection && selection.rangeCount > 0) {
-            let node = selection.anchorNode;
-            if (node) {
-                activeTable = node.nodeType === 3 ? node.parentElement.closest('.quill-raw-table') : node.closest('.quill-raw-table');
-            }
+        if (isCtrl && !isAlt && !isShift && e.code === 'KeyS') {
+            e.preventDefault();
+            if (activeMode === 'prompt') saveCurrentPrompt();
+            else if (activeMode === 'chat') saveCurrent();
+            return;
+        }
+        if (isCtrl && isAlt && !isShift && e.code === 'KeyN') {
+            e.preventDefault();
+            if (activeMode === 'prompt') showNewPromptForm();
+            else showNewChatForm();
+            return;
+        }
+        if (isCtrl && !isAlt && !isShift && e.code === 'KeyH') {
+            e.preventDefault();
+            document.body.classList.toggle('immersion-mode');
+            return;
         }
 
-        // --- 표(Table) 내부 전용 단축키 처리 (네이티브 브라우저 명령 실행) ---
-        if (activeTable) {
-            // ✨ 1. 표 안에서 백스페이스/딜리트 누를 때 표 전체가 삭제되는 현상 방지
-            if (e.code === 'Backspace' || e.code === 'Delete') {
-                e.stopPropagation(); // Quill에게 삭제 이벤트가 전달되는 것을 원천 차단
-                return; // 브라우저 기본 텍스트 지우기는 정상 작동함
-            }
-
-            // ✨ 2. 표 안에서 엔터(Enter) 누를 때 표 바깥에 빈 줄이 생기는 현상 방지
-            if (e.code === 'Enter') {
-                e.preventDefault(); // 브라우저가 기본적으로 <div>나 <p>를 분리하려는 동작 차단
-                e.stopPropagation(); // Quill이 표 바깥에 새 문단을 만드는 동작 원천 차단
-                
-                // 표 셀 내부에 깔끔하게 줄바꿈(<br>)만 삽입 (Shift+Enter와 동일한 효과)
-                document.execCommand('insertLineBreak'); 
+        const isInsideEditor = document.activeElement === editorEl || (editorEl && editorEl.contains(document.activeElement));
+        if (activeMode === 'chat' && isInsideEditor) {
+            if (isCtrl && !isAlt && !isShift && (e.code === 'Equal' || e.code === 'Minus' || e.code === 'NumpadAdd' || e.code === 'NumpadSubtract')) {
+                e.preventDefault();
+                const isMinus = e.code === 'Minus' || e.code === 'NumpadSubtract';
+                currentEditorFontSize = Math.max(12, Math.min(28, currentEditorFontSize + (isMinus ? -1 : 1)));
+                document.documentElement.style.setProperty('--editor-font-size', currentEditorFontSize + 'px');
                 return;
             }
-
-            if (isCtrl && !isAlt && !isShift && e.code === 'KeyB') { e.preventDefault(); document.execCommand('bold'); return; }
             if (isCtrl && !isAlt && !isShift && e.code === 'Digit0') { e.preventDefault(); document.execCommand('strikeThrough'); return; }
             if (isCtrl && isAlt && !isShift && e.code === 'KeyR') { e.preventDefault(); document.execCommand('foreColor', false, '#ef4444'); return; }
             if (isCtrl && isAlt && !isShift && e.code === 'KeyB') { e.preventDefault(); document.execCommand('foreColor', false, '#3b82f6'); return; }
@@ -1011,104 +1454,43 @@
             if (isCtrl && !isAlt && !isShift && ['Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7'].includes(e.code)) {
                 e.preventDefault();
                 const colors = { 'Digit1': '#ffedd5', 'Digit2': '#e0f2fe', 'Digit3': '#fef08a', 'Digit4': '#dcfce7', 'Digit5': '#fce7f3', 'Digit6': '#e6d5c3', 'Digit7': '#f1f5f9' };
-                document.execCommand('hiliteColor', false, colors[e.code]) || document.execCommand('backColor', false, colors[e.code]); 
+                document.execCommand('hiliteColor', false, colors[e.code]) || document.execCommand('backColor', false, colors[e.code]);
                 return;
             }
             if (isCtrl && isShift && !isAlt && e.code === 'KeyX') { e.preventDefault(); document.execCommand('removeFormat'); return; }
-            
-            if (!isCtrl && isAlt && !isShift && (e.code === 'KeyN' || e.code === 'KeyL')) { return; }
-        }
-
-        // --- 일반 Quill 에디터 내부 단축키 처리 ---
-        if (quill && quill.hasFocus() && !activeTable) {
-            if (isCtrl && !isAlt && !isShift && (e.code === 'Equal' || e.code === 'Minus' || e.code === 'NumpadAdd' || e.code === 'NumpadSubtract')) {
-                e.preventDefault();
-                const range = quill.getSelection(); if (!range) return;
-                let currentSizeStr = quill.getFormat(range).size || '17px';
-                let currentSize = parseInt(currentSizeStr.replace('px', '')) || 17;
-                let isMinus = e.code === 'Minus' || e.code === 'NumpadSubtract';
-                let newSize = Math.max(10, Math.min(72, currentSize + (isMinus ? -2 : 2)));
-                quill.format('size', newSize + 'px'); return;
-            }
-            if (isCtrl && isShift && !isAlt && e.code === 'KeyX') {
-                e.preventDefault();
-                const range = quill.getSelection();
-                if (range) {
-                    if (range.length > 0) quill.removeFormat(range.index, range.length);
-                    else { const format = quill.getFormat(range); for (let k in format) quill.format(k, false); }
-                } return;
-            }
-            if (isCtrl && !isAlt && !isShift && e.code === 'Digit0') { e.preventDefault(); const format = quill.getFormat(); quill.format('strike', !format.strike); return; }
-            if (isCtrl && isAlt && !isShift && e.code === 'KeyR') { e.preventDefault(); const format = quill.getFormat(); quill.format('color', format.color === '#ef4444' ? false : '#ef4444'); return; }
-            if (isCtrl && isAlt && !isShift && e.code === 'KeyB') { e.preventDefault(); const format = quill.getFormat(); quill.format('color', format.color === '#3b82f6' ? false : '#3b82f6'); return; }
-            if (isCtrl && !isAlt && !isShift && ['Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7'].includes(e.code)) {
-                e.preventDefault();
-                const colors = { 'Digit1': '#ffedd5', 'Digit2': '#e0f2fe', 'Digit3': '#fef08a', 'Digit4': '#dcfce7', 'Digit5': '#fce7f3', 'Digit6': '#e6d5c3', 'Digit7': '#f1f5f9' };
-                const targetColor = colors[e.code]; const format = quill.getFormat();
-                quill.format('background', format.background === targetColor ? false : targetColor); return;
-            }
-            if (isCtrl && isAlt && !isShift && e.code === 'KeyM') {
-                e.preventDefault();
-                const format = quill.getFormat(); const isActive = format.background === '#1e3a8a';
-                quill.format('background', isActive ? false : '#1e3a8a'); quill.format('color', isActive ? false : '#ffffff'); quill.format('bold', isActive ? false : true); return;
-            }
         }
 
         if (e.code === 'Escape') { closeImageViewer(); document.getElementById('shortcut-modal').style.display='none'; }
-        
     }, { passive: false, capture: true });
     
     window.addEventListener('wheel', e => {
-        if (e.ctrlKey || e.metaKey) {
+        if ((e.ctrlKey || e.metaKey) && activeMode === 'chat') {
             e.preventDefault();
-            if (quill && quill.hasFocus()) {
-                const range = quill.getSelection(); if (!range) return;
-                let delta = e.deltaY < 0 ? 2 : -2; 
-                let currentSizeStr = quill.getFormat(range).size || '17px';
-                let currentSize = parseInt(currentSizeStr.replace('px', '')) || 17;
-                let newSize = Math.max(10, Math.min(72, currentSize + delta));
-                quill.format('size', newSize + 'px');
-            }
+            const delta = e.deltaY < 0 ? 1 : -1;
+            currentEditorFontSize = Math.max(12, Math.min(28, currentEditorFontSize + delta));
+            document.documentElement.style.setProperty('--editor-font-size', currentEditorFontSize + 'px');
         }
     }, { passive: false });
-// [송신 페이지] 실시간 클립보드 동기화 스크립트
-document.addEventListener('copy', function() {
-    // 1. 사용자가 드래그한 텍스트 가져오기
-    const selection = window.getSelection();
-    let copiedText = selection.toString();
 
-    // 텍스트가 없으면 종료
-    if (!copiedText) return;
+    // [송신 페이지] 실시간 클립보드 동기화 스크립트
+    document.addEventListener('copy', function() {
+        const selection = window.getSelection();
+        let copiedText = selection.toString();
+        if (!copiedText) return;
+        copiedText = copiedText.replace(/\s+/g, ' ').trim();
+        if (!copiedText) return;
 
-    // 2. 불필요한 연속 공백과 줄바꿈을 하나의 공백으로 치환하고 양끝 공백 정리 (trim)
-    copiedText = copiedText.replace(/\s+/g, ' ').trim();
+        let clipItems = [];
+        try {
+            const storedItems = localStorage.getItem('idea_clip_items');
+            if (storedItems) clipItems = JSON.parse(storedItems);
+        } catch (e) { clipItems = []; }
 
-    if (!copiedText) return;
-
-    // 3. localStorage에서 기존 아이디어 클립 배열 불러오기
-    let clipItems = [];
-    try {
-        const storedItems = localStorage.getItem('idea_clip_items');
-        if (storedItems) {
-            clipItems = JSON.parse(storedItems);
+        if (!clipItems.includes(copiedText)) {
+            clipItems.push(copiedText);
+            localStorage.setItem('idea_clip_items', JSON.stringify(clipItems));
         }
-    } catch (e) {
-        console.error("localStorage 파싱 오류. 배열을 초기화합니다.", e);
-        clipItems = [];
-    }
-
-    // 4. 중복된 텍스트가 없는지 확인
-    if (!clipItems.includes(copiedText)) {
-        // 5. 중복되지 않은 경우 배열 끝에 추가 (최신 항목이 뒤에 옴)
-        clipItems.push(copiedText);
-        
-        // localStorage 업데이트 (수신 페이지의 'storage' 이벤트를 트리거함)
-        localStorage.setItem('idea_clip_items', JSON.stringify(clipItems));
-        
-        // 개발자 확인용 로그 (선택사항)
-        console.log("아이디어 블록에 동기화 됨:", copiedText);
-    }
-});  
+    });  
 </script>
 </body>
 </html>
