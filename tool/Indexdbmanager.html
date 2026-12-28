@@ -630,11 +630,13 @@
 
         td {
             max-width: 320px;
+            max-height: var(--row-h);
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
             color: var(--text-primary);
             cursor: pointer;
+            user-select: none;
         }
         tbody tr { transition: background 0.1s; }
         tbody tr:hover td { background: var(--bg-hover); }
@@ -671,6 +673,8 @@
             font-size: 11px;
             color: var(--text-secondary);
             max-width: 100%;
+            max-height: 24px;
+            white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
@@ -700,6 +704,7 @@
             font-family: inherit;
             font-size: 12.5px;
             outline: none;
+            user-select: text;
         }
 
         .empty-state {
@@ -1513,7 +1518,7 @@
                     연결된 <strong id="restoreTargetDB" style="color:var(--primary);">DB 없음</strong>에 데이터를 복구합니다.<br>
                     <span style="color:var(--danger); font-weight:600;">주의: 키가 중복되면 덮어씌워지며, 대용량 변환에 시간이 걸릴 수 있습니다.</span>
                 </div>
-				<div class="drop-zone" id="dropZone" onclick="document.getElementById('fileRestore').click()">
+                <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileRestore').click()">
                     <div style="font-size:30px;">📂</div>
                     <p>JSON 파일 선택 또는 여기에 드래그 (분할 백업 다중 선택 가능)</p>
                     <span id="selectedFileName">선택된 파일 없음</span>
@@ -1576,7 +1581,7 @@
                 editIndex: -1
             },
 
-			restoreFiles: [],
+            restoreFiles: [],
             blobUrls: [],
 
             revokeBlobUrls() {
@@ -1681,8 +1686,8 @@
                 clean = clean.replace(/<(div|p)[^>]*>\s*<br\s*\/?>\s*<\/\1>/gi, '<br>');
                 clean = clean.replace(/<(div|p)[^>]*>\s*<\/\1>/gi, '');
                 clean = clean.replace(/(<br\s*\/?>\s*){3,}/gi, '<br><br>');
-                clean = clean.replace(/^(<br\s*\/?>|\s|&nbsp;|\u00a0|<p><\/p>|<div><\/div>)+/gi, '');
-                clean = clean.replace(/(<br\s*\/?>|\s|&nbsp;|\u00a0|<p><\/p>|<div><\/div>)+$/gi, '');
+                clean = clean.replace(/^(<br\s*\/?>|\s| |\u00a0|<p><\/p>|<div><\/div>)+/gi, '');
+                clean = clean.replace(/(<br\s*\/?>|\s| |\u00a0|<p><\/p>|<div><\/div>)+$/gi, '');
                 return clean;
             },
 
@@ -1720,9 +1725,9 @@
                         this.insertAtCursor(this.sanitize(html));
                     } else if (text) {
                         const escaped = text
-                            .replace(/&/g, '&amp;')
-                            .replace(/</g, '&lt;')
-                            .replace(/>/g, '&gt;')
+                            .replace(/&/g, '&')
+                            .replace(/</g, '<')
+                            .replace(/>/g, '>')
                             .replace(/\n/g, '<br>');
                         this.insertAtCursor(escaped);
                     }
@@ -1731,10 +1736,10 @@
 
             escapeHtml(str) {
                 return String(str)
-                    .replace(/&/g, '&amp;')
-                    .replace(/</g, '&lt;')
-                    .replace(/>/g, '&gt;')
-                    .replace(/"/g, '&quot;');
+                    .replace(/&/g, '&')
+                    .replace(/</g, '<')
+                    .replace(/>/g, '>')
+                    .replace(/"/g, '"');
             }
         };
 
@@ -1951,13 +1956,44 @@
          * 5. DataQueryEngine: 컬럼 추출, 다중 필터 칩, 검색, 정렬
          * ===================================================================== */
         const DataQueryEngine = {
+            _isPlainObject(val) {
+                return val !== null
+                    && typeof val === 'object'
+                    && !Array.isArray(val)
+                    && !(val instanceof Blob)
+                    && !(val instanceof File)
+                    && !(val instanceof Date)
+                    && !(val instanceof ArrayBuffer)
+                    && !ArrayBuffer.isView(val);
+            },
+
+            _safeStringify(val) {
+                try {
+                    return JSON.stringify(val, (_, v) => typeof v === 'bigint' ? v.toString() : v) || '';
+                } catch {
+                    return String(val ?? '');
+                }
+            },
+
+            _valueToSearchString(val) {
+                if (val === undefined || val === null) return '';
+                if (typeof val === 'object') return this._safeStringify(val);
+                return String(val);
+            },
+
             discoverColumns(rows) {
                 const keys = new Set();
+                let hasNonPlainValue = false;
                 rows.forEach(r => {
-                    if (typeof r.value === 'object' && r.value !== null) {
-                        Object.keys(r.value).forEach(k => keys.add(k));
+                    if (this._isPlainObject(r.value)) {
+                        const objKeys = Object.keys(r.value);
+                        if (objKeys.length === 0) hasNonPlainValue = true;
+                        else objKeys.forEach(k => keys.add(k));
+                    } else {
+                        hasNonPlainValue = true;
                     }
                 });
+                if (hasNonPlainValue) keys.add('__VALUE__');
                 return Array.from(keys);
             },
 
@@ -1979,11 +2015,13 @@
                 if (!filters || filters.length === 0) return rows;
                 return rows.filter(row => {
                     return filters.every(f => {
-                        const val = f.col === '__KEY__' ? row.realKey : (row.value ? row.value[f.col] : undefined);
+                        const val = f.col === '__KEY__'
+                            ? row.realKey
+                            : (f.col === '__VALUE__' ? row.value : (this._isPlainObject(row.value) ? row.value[f.col] : undefined));
                         if (f.op === 'empty') return val === undefined || val === null || val === '';
                         if (f.op === 'not_empty') return val !== undefined && val !== null && val !== '';
                         if (f.op === 'range') return this.matchesRange(val, f.val);
-                        const strVal = val === undefined || val === null ? '' : String(val).toLowerCase();
+                        const strVal = this._valueToSearchString(val).toLowerCase();
                         const targetVal = f.val.toLowerCase();
                         if (f.op === 'equals') return strVal === targetVal;
                         return strVal.includes(targetVal);
@@ -1997,19 +2035,20 @@
 
                 if (target.startsWith('COL:')) {
                     const colName = target.replace('COL:', '');
+                    const getVal = (r) => colName === '__VALUE__'
+                        ? r.value
+                        : (this._isPlainObject(r.value) ? r.value[colName] : undefined);
+
                     if (keyword.includes('~')) {
-                        return result.filter(r => this.matchesRange(r.value ? r.value[colName] : undefined, keyword));
+                        return result.filter(r => this.matchesRange(getVal(r), keyword));
                     }
                     const lower = keyword.toLowerCase();
-                    return result.filter(r => {
-                        const v = r.value && r.value[colName] !== undefined && r.value[colName] !== null ? String(r.value[colName]) : '';
-                        return v.toLowerCase().includes(lower);
-                    });
+                    return result.filter(r => this._valueToSearchString(getVal(r)).toLowerCase().includes(lower));
                 }
 
                 const lower = keyword.toLowerCase();
                 return result.filter(r =>
-                    JSON.stringify(r.value).toLowerCase().includes(lower) ||
+                    this._safeStringify(r.value).toLowerCase().includes(lower) ||
                     String(r.realKey).toLowerCase().includes(lower)
                 );
             },
@@ -2017,8 +2056,8 @@
             sortRows(rows, colName, dir) {
                 if (!colName) return rows;
                 return rows.sort((a, b) => {
-                    let valA = colName === '__KEY__' ? a.realKey : (a.value ? a.value[colName] : undefined);
-                    let valB = colName === '__KEY__' ? b.realKey : (b.value ? b.value[colName] : undefined);
+                    let valA = colName === '__KEY__' ? a.realKey : (colName === '__VALUE__' ? a.value : (this._isPlainObject(a.value) ? a.value[colName] : undefined));
+                    let valB = colName === '__KEY__' ? b.realKey : (colName === '__VALUE__' ? b.value : (this._isPlainObject(b.value) ? b.value[colName] : undefined));
                     if (valA === undefined || valA === null) valA = '';
                     if (valB === undefined || valB === null) valB = '';
 
@@ -2035,32 +2074,74 @@
                 });
             },
 
-            computeReplace(val, searchText, replaceText) {
-                if (typeof val !== 'string') return { changed: false, value: val };
-                const isHtmlTagSearch = /<\/?[a-zA-Z][a-zA-Z0-9]*(\s[^>]*)?\/?>/.test(searchText);
-                const hasHtmlOrEntity = /<\/?[a-zA-Z][^>]*>|&(?:#\d+|#x[\da-fA-F]+|[a-zA-Z]+);/.test(val);
+			computeReplace(val, searchText, replaceText) {
+                if (typeof val === 'string') {
+                    const isHtmlTagSearch = /<\/?[a-zA-Z][a-zA-Z0-9]*(\s[^>]*)?\/?>/.test(searchText);
+                    const hasHtmlOrEntity = /<\/?[a-zA-Z][^>]*>|&(?:#\d+|#x[\da-fA-F]+|[a-zA-Z]+);/.test(val);
 
-                if (hasHtmlOrEntity) {
-                    const temp = document.createElement('div');
-                    temp.innerHTML = val;
-                    const walker = document.createTreeWalker(temp, NodeFilter.SHOW_TEXT, null);
-                    let node, changed = false;
-                    while ((node = walker.nextNode())) {
-                        if (node.nodeValue.includes(searchText)) {
-                            node.nodeValue = node.nodeValue.split(searchText).join(replaceText);
-                            changed = true;
+                    if (hasHtmlOrEntity) {
+                        const temp = document.createElement('div');
+                        temp.innerHTML = val;
+                        const walker = document.createTreeWalker(temp, NodeFilter.SHOW_TEXT, null);
+                        let node, changed = false;
+                        while ((node = walker.nextNode())) {
+                            if (node.nodeValue.includes(searchText)) {
+                                node.nodeValue = node.nodeValue.split(searchText).join(replaceText);
+                                changed = true;
+                            }
                         }
+                        if (changed) return { changed: true, value: temp.innerHTML, sampleBefore: val, sampleAfter: temp.innerHTML };
+                        if (isHtmlTagSearch && val.includes(searchText)) {
+                            const next = val.split(searchText).join(replaceText);
+                            return { changed: true, value: next, sampleBefore: val, sampleAfter: next };
+                        }
+                        return { changed: false, value: val };
                     }
-                    if (changed) return { changed: true, value: temp.innerHTML };
-                    if (isHtmlTagSearch && val.includes(searchText)) {
-                        return { changed: true, value: val.split(searchText).join(replaceText) };
+
+                    if (val.includes(searchText)) {
+                        const next = val.split(searchText).join(replaceText);
+                        return { changed: true, value: next, sampleBefore: val, sampleAfter: next };
                     }
                     return { changed: false, value: val };
                 }
 
-                if (val.includes(searchText)) {
-                    return { changed: true, value: val.split(searchText).join(replaceText) };
+                if (Array.isArray(val)) {
+                    let changed = false;
+                    let sampleBefore, sampleAfter;
+                    const nextArr = val.map(item => {
+                        const res = this.computeReplace(item, searchText, replaceText);
+                        if (res.changed) {
+                            changed = true;
+                            if (sampleBefore === undefined) {
+                                sampleBefore = res.sampleBefore;
+                                sampleAfter = res.sampleAfter;
+                            }
+                        }
+                        return res.changed ? res.value : item;
+                    });
+                    return changed ? { changed: true, value: nextArr, sampleBefore, sampleAfter } : { changed: false, value: val };
                 }
+
+                if (this._isPlainObject(val)) {
+                    let changed = false;
+                    let sampleBefore, sampleAfter;
+                    const nextObj = {};
+                    for (const k of Object.keys(val)) {
+                        const res = this.computeReplace(val[k], searchText, replaceText);
+                        if (res.changed) {
+                            changed = true;
+                            if (sampleBefore === undefined) {
+                                sampleBefore = res.sampleBefore;
+                                sampleAfter = res.sampleAfter;
+                            }
+                            nextObj[k] = res.value;
+                        } else {
+                            nextObj[k] = val[k];
+                        }
+                    }
+                    return changed ? { changed: true, value: nextObj, sampleBefore, sampleAfter } : { changed: false, value: val };
+                }
+
                 return { changed: false, value: val };
             },
 
@@ -2110,9 +2191,10 @@
                 }
                 if (typeof val === 'object') {
                     try {
-                        const preview = JSON.stringify(val);
+                        const preview = DataQueryEngine._safeStringify(val);
                         const label = Array.isArray(val) ? `Array(${val.length})` : `{…}`;
-                        return `<span class="cell-json" title="${RichTextUtils.escapeHtml(preview)}">${label} ${RichTextUtils.escapeHtml(preview.slice(0, 60))}</span>`;
+                        const shortTitle = preview.length > 300 ? preview.slice(0, 300) + '…' : preview;
+                        return `<span class="cell-json" title="${RichTextUtils.escapeHtml(shortTitle)}">${label} ${RichTextUtils.escapeHtml(preview.slice(0, 60))}</span>`;
                     } catch {
                         return `<span class="cell-json">[Complex Object]</span>`;
                     }
@@ -2167,7 +2249,10 @@
                 if (!AppState.store.keyPath) {
                     trH += buildTh('__KEY__', '<span style="color:var(--key-color)">(KEY)</span>');
                 }
-                AppState.view.visibleCols.forEach(c => { trH += buildTh(c, RichTextUtils.escapeHtml(c)); });
+                AppState.view.visibleCols.forEach(c => {
+                    const label = c === '__VALUE__' ? '(VALUE)' : RichTextUtils.escapeHtml(c);
+                    trH += buildTh(c, label);
+                });
                 trH += `</tr>`;
                 thead.innerHTML = trH;
 
@@ -2226,7 +2311,9 @@
                         const td = document.createElement('td');
                         const w = AppState.view.colWidthMap[col];
                         if (w) td.style.cssText = `max-width:${w}px; min-width:${w}px; width:${w}px;`;
-                        const val = (row.value && typeof row.value === 'object') ? row.value[col] : row.value;
+                        const val = col === '__VALUE__'
+                            ? row.value
+                            : (DataQueryEngine._isPlainObject(row.value) ? row.value[col] : undefined);
                         td.innerHTML = this.formatSmartCell(val);
 
                         // Inline editing on double click for primitive values
@@ -2293,7 +2380,7 @@
 
                     try {
                         const row = AppState.data.rows[realIdx];
-                        if (row.value && typeof row.value === 'object') {
+                        if (col !== '__VALUE__' && DataQueryEngine._isPlainObject(row.value)) {
                             row.value[col] = nextVal;
                         } else {
                             row.value = nextVal;
@@ -2464,7 +2551,7 @@
                     btnNext.style.display = 'none';
 
                     const tpl = {};
-                    if (AppState.data.rows.length > 0 && typeof AppState.data.rows[0].value === 'object') {
+                    if (AppState.data.rows.length > 0 && DataQueryEngine._isPlainObject(AppState.data.rows[0].value)) {
                         Object.keys(AppState.data.rows[0].value).forEach(k => { tpl[k] = ''; });
                         if (AppState.store.keyPath && AppState.store.autoIncrement) delete tpl[AppState.store.keyPath];
                     }
@@ -2539,11 +2626,14 @@
             buildForm(dataObj) {
                 const area = document.getElementById('formEditorArea');
                 area.innerHTML = '';
-                const keys = new Set([...AppState.view.allCols, ...Object.keys(dataObj || {})]);
+                const isPlain = DataQueryEngine._isPlainObject(dataObj);
+                const keys = isPlain
+                    ? new Set([...AppState.view.allCols.filter(c => c !== '__VALUE__'), ...Object.keys(dataObj)])
+                    : new Set(['__VALUE__']);
 
                 keys.forEach(col => {
                     if (col === AppState.store.keyPath && AppState.store.autoIncrement && !AppState.editor.isEdit) return;
-                    const val = dataObj && dataObj[col] !== undefined ? dataObj[col] : '';
+                    const val = col === '__VALUE__' ? dataObj : (isPlain && dataObj[col] !== undefined ? dataObj[col] : '');
                     let valType = val === null ? 'null' : typeof val;
 
                     const rowEl = document.createElement('div');
@@ -2554,7 +2644,7 @@
                         AppState.blobUrls.push(url);
                         const isImg = val.type && val.type.startsWith('image/');
                         rowEl.innerHTML = `
-                            <label><span>${RichTextUtils.escapeHtml(col)}</span><span class="type-tag">Binary</span></label>
+                            <label><span>${RichTextUtils.escapeHtml(col === '__VALUE__' ? '(VALUE)' : col)}</span><span class="type-tag">Binary</span></label>
                             <div class="blob-preview-box">
                                 ${isImg ? `<img class="blob-preview-img" src="${url}" alt="preview">` : '<span style="font-size:22px;">📦</span>'}
                                 <div style="flex:1; min-width:0;">
@@ -2568,7 +2658,7 @@
                         const isObj = typeof val === 'object' && val !== null;
                         const displayVal = isObj ? JSON.stringify(val, null, 2) : (val === null ? '' : val);
                         rowEl.innerHTML = `
-                            <label><span>${RichTextUtils.escapeHtml(col)}</span><span class="type-tag">${valType}</span></label>
+                            <label><span>${RichTextUtils.escapeHtml(col === '__VALUE__' ? '(VALUE)' : col)}</span><span class="type-tag">${valType}</span></label>
                             <div class="form-control dynamic-input" contenteditable="true" data-key="${RichTextUtils.escapeHtml(col)}" data-origtype="${valType}" style="min-height:34px; max-height:180px; overflow-y:auto;">${displayVal}</div>`;
                     }
                     area.appendChild(rowEl);
@@ -2601,7 +2691,9 @@
                 document.querySelectorAll('#formEditorArea .dynamic-input').forEach(input => {
                     const col = input.dataset.key;
                     if (input.dataset.isblob === 'true' && AppState.editor.isEdit) {
-                        obj[col] = AppState.data.rows[AppState.editor.editIndex].value[col];
+                        obj[col] = col === '__VALUE__'
+                            ? AppState.data.rows[AppState.editor.editIndex].value
+                            : AppState.data.rows[AppState.editor.editIndex].value[col];
                         return;
                     }
                     const htmlVal = input.innerHTML;
@@ -2627,6 +2719,9 @@
                     }
                     obj[col] = finalVal;
                 });
+                if (Object.keys(obj).length === 1 && '__VALUE__' in obj) {
+                    return obj.__VALUE__;
+                }
                 return obj;
             },
 
@@ -2745,7 +2840,8 @@
                 const grid = document.getElementById('colSelectorGrid');
                 grid.innerHTML = AppState.view.allCols.map(col => {
                     const checked = AppState.view.visibleCols.includes(col) ? 'checked' : '';
-                    return `<label class="col-item"><input type="checkbox" class="col-check" value="${RichTextUtils.escapeHtml(col)}" ${checked}>${RichTextUtils.escapeHtml(col)}</label>`;
+                    const label = col === '__VALUE__' ? '(VALUE)' : RichTextUtils.escapeHtml(col);
+                    return `<label class="col-item"><input type="checkbox" class="col-check" value="${RichTextUtils.escapeHtml(col)}" ${checked}>${label}</label>`;
                 }).join('');
                 document.getElementById('columnModal').style.display = 'flex';
             },
@@ -2762,7 +2858,7 @@
 
             _fillColSelect(id) {
                 document.getElementById(id).innerHTML = AppState.view.allCols
-                    .map(c => `<option value="${RichTextUtils.escapeHtml(c)}">${RichTextUtils.escapeHtml(c)}</option>`)
+                    .map(c => `<option value="${RichTextUtils.escapeHtml(c)}">${c === '__VALUE__' ? '(VALUE)' : RichTextUtils.escapeHtml(c)}</option>`)
                     .join('');
             },
 
@@ -2795,12 +2891,18 @@
                     return;
                 }
 
-                const targetRows = TableRenderer.getSelectedOrDisplayedRows();
+				const targetRows = TableRenderer.getSelectedOrDisplayedRows();
                 const matches = [];
                 for (const row of targetRows) {
                     if (row.value && typeof row.value === 'object') {
                         const res = DataQueryEngine.computeReplace(row.value[col], search, replace);
-                        if (res.changed) matches.push({ key: row.realKey, before: row.value[col], after: res.value });
+                        if (res.changed) {
+                            matches.push({
+                                key: row.realKey,
+                                before: res.sampleBefore !== undefined ? res.sampleBefore : row.value[col],
+                                after: res.sampleAfter !== undefined ? res.sampleAfter : res.value
+                            });
+                        }
                     }
                 }
 
@@ -2869,7 +2971,7 @@
                 BackupService.renderHistory();
             },
 
-			openRestore() {
+            openRestore() {
                 if (!AppState.db) return Toast.show('DB를 먼저 연결하세요.', 'danger');
                 AppState.restoreFiles = [];
                 document.getElementById('fileRestore').value = '';
@@ -3574,9 +3676,14 @@
 
                     if (!retainFilter || AppState.view.visibleCols.length === 0) {
                         AppState.view.visibleCols = [...AppState.view.allCols];
-                        if (AppState.store.keyPath && !AppState.view.visibleCols.includes(AppState.store.keyPath)) {
-                            AppState.view.visibleCols.unshift(AppState.store.keyPath);
-                        }
+                        const keyPaths = Array.isArray(AppState.store.keyPath)
+                            ? AppState.store.keyPath
+                            : (AppState.store.keyPath ? [AppState.store.keyPath] : []);
+                        keyPaths.reverse().forEach(kp => {
+                            if (!AppState.view.visibleCols.includes(kp)) {
+                                AppState.view.visibleCols.unshift(kp);
+                            }
+                        });
                     }
 
                     this._setupSearchOptions();
@@ -3622,7 +3729,8 @@
                     AppState.view.allCols.forEach(c => {
                         if (!AppState.store.indexes.includes(c)) {
                             const o = document.createElement('option');
-                            o.value = `COL:${c}`; o.innerText = c;
+                            o.value = `COL:${c}`;
+                            o.innerText = c === '__VALUE__' ? '(VALUE)' : c;
                             g.appendChild(o);
                         }
                     });
@@ -3633,7 +3741,7 @@
             _setupFilterColOptions() {
                 const sel = document.getElementById('filterColSelect');
                 let opts = AppState.store.keyPath ? '' : '<option value="__KEY__">(KEY)</option>';
-                opts += AppState.view.allCols.map(c => `<option value="${RichTextUtils.escapeHtml(c)}">${RichTextUtils.escapeHtml(c)}</option>`).join('');
+                opts += AppState.view.allCols.map(c => `<option value="${RichTextUtils.escapeHtml(c)}">${c === '__VALUE__' ? '(VALUE)' : RichTextUtils.escapeHtml(c)}</option>`).join('');
                 sel.innerHTML = opts;
             },
 
@@ -3688,7 +3796,7 @@
                 bar.classList.add('active');
                 bar.innerHTML = AppState.view.filters.map(f => `
                     <span class="filter-chip">
-                        <span>${RichTextUtils.escapeHtml(f.col === '__KEY__' ? '(KEY)' : f.col)}</span>
+                        <span>${RichTextUtils.escapeHtml(f.col === '__KEY__' ? '(KEY)' : (f.col === '__VALUE__' ? '(VALUE)' : f.col))}</span>
                         <span class="filter-chip-op">${opLabels[f.op]}</span>
                         ${f.val ? `<span>"${RichTextUtils.escapeHtml(f.val)}"</span>` : ''}
                         <button onclick="App.removeFilterPill(${f.id})">✕</button>
