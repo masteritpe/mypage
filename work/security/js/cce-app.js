@@ -139,10 +139,12 @@ async function initializeAppLogic() {
     });
 
     initCceCreate();
+    if (typeof initCceDiff === 'function') initCceDiff();
     initCceColumnResizer('cce-create-table');
     initCceColumnResizer('cce-agg-table');
     bindTopScrollSync('cce-create-top-scroll', 'cce-create-table-wrapper', 'cce-create-table');
     bindTopScrollSync('cce-agg-top-scroll', 'cce-agg-table-wrapper', 'cce-agg-table');
+    bindTopScrollSync('cce-diff-top-scroll', 'cce-diff-table-wrapper', 'cce-diff-table');
 
     // 잠금 모드 전환 시 관리 컬럼 표시/숨김에 맞춰 테이블 너비 재계산
     if (typeof MutationObserver !== 'undefined') {

@@ -53,6 +53,28 @@ async function initializeAppDependencies() {
     if (typeof initializeAppLogic === 'function') {
         await initializeAppLogic();
     }
+
+    // 모든 리스트 조회 화면에 상·하단 스크롤 및 컬럼 너비 조절 일괄 적용
+    enhanceAllListTables();
+    setTimeout(enhanceAllListTables, 180);
+
+    document.addEventListener('click', (e) => {
+        if (e.target.closest('.nav-item') || e.target.closest('.sub-tab')) {
+            setTimeout(enhanceAllListTables, 80);
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        syncTopScrollWidth();
+    });
+
+    if (typeof MutationObserver !== 'undefined') {
+        const lockObserver = new MutationObserver(() => {
+            document.querySelectorAll('table.universal-resizable-table').forEach(t => recalcUniversalTableWidth(t));
+            syncTopScrollWidth();
+        });
+        lockObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
 }
 
 // === 사이드바 토글 함수 ===
@@ -276,7 +298,17 @@ function getLocalDateStr(sep = '') {
     return `${y}${sep}${m}${sep}${d}`;
 }
 
-// === 상단 가상 스크롤바 너비 동기화 ===
+// === 공통 리스트 테이블: 상·하단 스크롤 동기화 & 컬럼 너비 드래그 조절 ===
+const CUSTOM_RESIZER_TABLE_IDS = new Set([
+    'cce-create-table',
+    'cce-agg-table',
+    'vuln-create-table'
+]);
+
+const universalScrollBindings = [];
+const universalObservedTables = new WeakSet();
+const universalObservedTheads = new WeakSet();
+
 function syncTopScrollWidth() {
     const pairs = [
         ['vuln-create-top-scroll-content', 'vuln-create-table'],
@@ -285,29 +317,339 @@ function syncTopScrollWidth() {
         ['vuln-summary-top-scroll-content', 'vuln-summary-table'],
         ['data-gather-top-scroll-content', 'data-gather-table'],
         ['cce-create-top-scroll-content', 'cce-create-table'],
-        ['cce-agg-top-scroll-content', 'cce-agg-table']
+        ['cce-agg-top-scroll-content', 'cce-agg-table'],
+        ['cce-diff-top-scroll-content', 'cce-diff-table']
     ];
     pairs.forEach(([contentId, tableId]) => {
         const contentEl = document.getElementById(contentId);
         const tableEl = document.getElementById(tableId);
         if (tableEl && contentEl) {
-            contentEl.style.width = Math.max(tableEl.offsetWidth, tableEl.scrollWidth) + 'px';
+            const w = Math.max(tableEl.offsetWidth, tableEl.scrollWidth);
+            if (w > 0) contentEl.style.width = w + 'px';
         }
     });
+
+    // 모든 자동/수동 상단 스크롤바 너비 동기화
+    universalScrollBindings.forEach(({ topScroll, contentEl, wrapper, table }) => {
+        if (!table || !wrapper || !contentEl) return;
+        const w = Math.max(table.offsetWidth, table.scrollWidth, wrapper.scrollWidth);
+        if (w > 0) {
+            contentEl.style.width = w + 'px';
+        }
+        if (topScroll && topScroll.scrollLeft !== wrapper.scrollLeft) {
+            topScroll.scrollLeft = wrapper.scrollLeft;
+        }
+    });
+}
+
+function linkScrollPair(topScroll, wrapper, table) {
+    if (!topScroll || !wrapper || !table) return;
+    let contentEl = topScroll.firstElementChild;
+    if (!contentEl) {
+        contentEl = document.createElement('div');
+        contentEl.style.height = '1px';
+        topScroll.appendChild(contentEl);
+    }
+
+    if (topScroll.dataset.scrollBound !== 'true') {
+        topScroll.dataset.scrollBound = 'true';
+        let syncingFromTop = false;
+        let syncingFromBottom = false;
+
+        topScroll.addEventListener('scroll', () => {
+            if (syncingFromBottom) return;
+            syncingFromTop = true;
+            wrapper.scrollLeft = topScroll.scrollLeft;
+            requestAnimationFrame(() => { syncingFromTop = false; });
+        });
+
+        wrapper.addEventListener('scroll', () => {
+            if (syncingFromTop) return;
+            syncingFromBottom = true;
+            topScroll.scrollLeft = wrapper.scrollLeft;
+            requestAnimationFrame(() => { syncingFromBottom = false; });
+        });
+
+        universalScrollBindings.push({ topScroll, contentEl, wrapper, table });
+    }
+
+    if (typeof ResizeObserver !== 'undefined' && !universalObservedTables.has(table)) {
+        universalObservedTables.add(table);
+        const ro = new ResizeObserver(() => {
+            syncTopScrollWidth();
+        });
+        ro.observe(table);
+        ro.observe(wrapper);
+    }
+
+    const w = Math.max(table.offsetWidth, table.scrollWidth, wrapper.scrollWidth);
+    if (w > 0) contentEl.style.width = w + 'px';
 }
 
 function bindTopScrollSync(topScrollId, wrapperId, tableId) {
     const topScroll = document.getElementById(topScrollId);
     const tableWrapper = document.getElementById(wrapperId);
-    if (topScroll && tableWrapper) {
-        topScroll.addEventListener('scroll', () => { tableWrapper.scrollLeft = topScroll.scrollLeft; });
-        tableWrapper.addEventListener('scroll', () => { topScroll.scrollLeft = tableWrapper.scrollLeft; });
-        const tableEl = document.getElementById(tableId);
-        if (tableEl && typeof ResizeObserver !== 'undefined') {
-            const ro = new ResizeObserver(() => { syncTopScrollWidth(); });
-            ro.observe(tableEl);
+    const tableEl = document.getElementById(tableId);
+    if (topScroll && tableWrapper && tableEl) {
+        linkScrollPair(topScroll, tableWrapper, tableEl);
+    }
+}
+
+function ensureTopScrollbarForTable(table) {
+    if (!table || table.closest('.modal-content')) return;
+    const wrapper = table.closest('.data-table-wrapper, .table-wrapper');
+    if (!wrapper) return;
+
+    // 하단 가로 스크롤 항상 사용 가능하도록 보장
+    wrapper.style.overflowX = 'auto';
+
+    let topScroll = wrapper.previousElementSibling;
+    if (!topScroll || !topScroll.classList.contains('top-scrollbar-wrapper')) {
+        topScroll = document.createElement('div');
+        topScroll.className = 'top-scrollbar-wrapper no-print auto-top-scroll';
+        topScroll.innerHTML = '<div class="top-scrollbar-content" style="height: 1px;"></div>';
+        wrapper.parentNode.insertBefore(topScroll, wrapper);
+    }
+
+    linkScrollPair(topScroll, wrapper, table);
+}
+
+function getSavedUniversalColWidths(tableId) {
+    if (!tableId) return {};
+    try {
+        const raw = localStorage.getItem('universal_col_widths_' + tableId);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+function saveUniversalColWidths(tableId, widthsMap) {
+    if (!tableId) return;
+    try {
+        localStorage.setItem('universal_col_widths_' + tableId, JSON.stringify(widthsMap));
+    } catch {}
+}
+
+// 다중 헤더(rowspan/colspan) 포함 리프 컬럼 매핑 계산
+function buildTableLeafColumnMap(thead) {
+    const rows = Array.from(thead.querySelectorAll('tr'));
+    if (rows.length === 0) return { colCount: 0, leafCells: [] };
+
+    const grid = [];
+    let maxCols = 0;
+
+    rows.forEach((tr, rIdx) => {
+        if (!grid[rIdx]) grid[rIdx] = [];
+        let cIdx = 0;
+        Array.from(tr.cells).forEach(cell => {
+            while (grid[rIdx][cIdx]) cIdx++;
+            const rowSpan = Math.max(1, parseInt(cell.getAttribute('rowspan') || '1', 10));
+            const colSpan = Math.max(1, parseInt(cell.getAttribute('colspan') || '1', 10));
+
+            for (let r = 0; r < rowSpan; r++) {
+                if (!grid[rIdx + r]) grid[rIdx + r] = [];
+                for (let c = 0; c < colSpan; c++) {
+                    grid[rIdx + r][cIdx + c] = { cell, colStart: cIdx, colSpan, rowSpan };
+                }
+            }
+            cIdx += colSpan;
+            if (cIdx > maxCols) maxCols = cIdx;
+        });
+    });
+
+    const leafCells = new Array(maxCols).fill(null);
+    for (let c = 0; c < maxCols; c++) {
+        // 해당 열에서 colspan === 1인 가장 아래쪽 헤더 셀을 리프 헤더로 선택
+        for (let r = rows.length - 1; r >= 0; r--) {
+            const slot = grid[r] && grid[r][c];
+            if (slot && slot.colSpan === 1) {
+                leafCells[c] = slot.cell;
+                break;
+            }
         }
     }
+
+    return { colCount: maxCols, leafCells };
+}
+
+function recalcUniversalTableWidth(table) {
+    if (!table || !table.classList.contains('universal-resizable-table')) return;
+    const colgroup = table.querySelector('colgroup.universal-colgroup');
+    if (!colgroup) return;
+
+    const cols = Array.from(colgroup.children);
+    const thead = table.querySelector('thead');
+    const { leafCells } = thead ? buildTableLeafColumnMap(thead) : { leafCells: [] };
+
+    let total = 0;
+    cols.forEach((col, idx) => {
+        const leafTh = leafCells[idx];
+        if (leafTh && window.getComputedStyle(leafTh).display === 'none') {
+            col.style.width = '0px';
+            return;
+        }
+        const w = parseFloat(col.dataset.colWidth) || parseFloat(col.style.width) || 100;
+        col.style.width = `${Math.round(w)}px`;
+        total += w;
+    });
+
+    if (total > 0) {
+        table.style.width = `${Math.round(total)}px`;
+    }
+    syncTopScrollWidth();
+}
+
+function initUniversalColResizer(table, forceReinit = false) {
+    if (!table || table.closest('.modal-content')) return;
+    if (table.id && CUSTOM_RESIZER_TABLE_IDS.has(table.id)) return;
+
+    const thead = table.querySelector('thead');
+    if (!thead) return;
+
+    // 동적 헤더 변경 감지 (한 번만 등록)
+    if (typeof MutationObserver !== 'undefined' && !universalObservedTheads.has(thead)) {
+        universalObservedTheads.add(thead);
+        let reinitTimer = null;
+        const mo = new MutationObserver((mutations) => {
+            const relevant = mutations.some(m => {
+                const nodes = [...Array.from(m.addedNodes), ...Array.from(m.removedNodes)];
+                return nodes.some(n =>
+                    n.nodeType === 1 &&
+                    !n.classList.contains('cce-col-resizer') &&
+                    !n.classList.contains('universal-colgroup')
+                );
+            });
+            if (!relevant) return;
+            clearTimeout(reinitTimer);
+            reinitTimer = setTimeout(() => {
+                initUniversalColResizer(table, true);
+                syncTopScrollWidth();
+            }, 60);
+        });
+        mo.observe(thead, { childList: true, subtree: true });
+    }
+
+    // 비활성 탭(숨겨진 상태)에서는 폭이 0이므로 보일 때 초기화
+    if (table.offsetParent === null || table.offsetWidth === 0) return;
+
+    const { colCount, leafCells } = buildTableLeafColumnMap(thead);
+    if (colCount === 0) return;
+
+    if (!forceReinit && table.dataset.universalResizerCols === String(colCount) && table.querySelector('colgroup.universal-colgroup')) {
+        recalcUniversalTableWidth(table);
+        return;
+    }
+
+    // 기존 colgroup 제거 후 자연 폭 측정
+    const existingColgroup = table.querySelector('colgroup.universal-colgroup');
+    if (existingColgroup) existingColgroup.remove();
+    table.classList.remove('universal-resizable-table');
+    table.style.width = '';
+
+    const savedWidths = getSavedUniversalColWidths(table.id);
+    const measuredWidths = leafCells.map((th, idx) => {
+        if (!th) return 100;
+        const rectW = th.getBoundingClientRect().width;
+        const styleMin = parseFloat(th.style.minWidth) || 0;
+        const styleW = (th.style.width && !th.style.width.includes('%')) ? parseFloat(th.style.width) : 0;
+        const natural = Math.max(44, Math.round(rectW || styleW || styleMin || 100));
+        th.dataset.defaultColWidth = String(natural);
+        const saved = parseInt(savedWidths[idx], 10);
+        return (saved && saved >= 44) ? saved : natural;
+    });
+
+    const colgroup = document.createElement('colgroup');
+    colgroup.className = 'universal-colgroup';
+    measuredWidths.forEach((w) => {
+        const col = document.createElement('col');
+        col.dataset.colWidth = String(w);
+        col.style.width = `${w}px`;
+        colgroup.appendChild(col);
+    });
+    table.insertBefore(colgroup, table.firstChild);
+    table.classList.add('universal-resizable-table');
+    table.dataset.universalResizerCols = String(colCount);
+
+    // 각 리프 th에 드래그 핸들 부착
+    leafCells.forEach((th, colIdx) => {
+        if (!th) return;
+        const oldResizer = th.querySelector('.cce-col-resizer');
+        if (oldResizer) oldResizer.remove();
+
+        const resizer = document.createElement('div');
+        resizer.className = 'cce-col-resizer no-print';
+        resizer.title = '드래그하여 컬럼 너비 조절 (더블클릭 시 기본 너비 복원)';
+        th.appendChild(resizer);
+
+        resizer.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+        });
+
+        resizer.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const defW = parseInt(th.dataset.defaultColWidth, 10) || 100;
+            const col = colgroup.children[colIdx];
+            if (col) {
+                col.dataset.colWidth = String(defW);
+                col.style.width = `${defW}px`;
+                recalcUniversalTableWidth(table);
+                const widths = getSavedUniversalColWidths(table.id);
+                delete widths[colIdx];
+                saveUniversalColWidths(table.id, widths);
+            }
+        });
+
+        resizer.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const col = colgroup.children[colIdx];
+            if (!col) return;
+
+            const startX = e.clientX;
+            const rectW = th.getBoundingClientRect().width;
+            const startWidth = rectW > 0 ? rectW : (parseFloat(col.dataset.colWidth) || 100);
+            resizer.classList.add('resizing');
+            document.body.style.cursor = 'col-resize';
+            document.body.style.userSelect = 'none';
+
+            const onMouseMove = (moveEvent) => {
+                const newWidth = Math.max(44, Math.round(startWidth + (moveEvent.clientX - startX)));
+                col.dataset.colWidth = String(newWidth);
+                col.style.width = `${newWidth}px`;
+                recalcUniversalTableWidth(table);
+            };
+
+            const onMouseUp = () => {
+                resizer.classList.remove('resizing');
+                document.body.style.cursor = '';
+                document.body.style.userSelect = '';
+                document.removeEventListener('mousemove', onMouseMove);
+                document.removeEventListener('mouseup', onMouseUp);
+
+                const widths = getSavedUniversalColWidths(table.id);
+                widths[colIdx] = parseInt(col.dataset.colWidth, 10) || Math.round(startWidth);
+                saveUniversalColWidths(table.id, widths);
+            };
+
+            document.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('mouseup', onMouseUp);
+        });
+    });
+
+    recalcUniversalTableWidth(table);
+}
+
+function enhanceAllListTables() {
+    document.querySelectorAll('table.data-table').forEach((table) => {
+        if (table.closest('.modal-content')) return;
+        ensureTopScrollbarForTable(table);
+        initUniversalColResizer(table, false);
+    });
+    syncTopScrollWidth();
 }
 
 // === IndexedDB 초기화 및 공통 함수 ===

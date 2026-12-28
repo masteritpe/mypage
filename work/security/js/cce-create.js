@@ -868,22 +868,30 @@ async function handleCceExcelUpload(event) {
         if (cceUploadMode === 'replace') {
             cceRowsData = imported;
         } else {
-            // 정보보호시스템 + 세부내역 + 항목코드 기준 병합 업데이트
-            imported.forEach(newRow => {
-                const idx = cceRowsData.findIndex(old =>
+            // 정보보호시스템 + 세부내역 + 항목코드 기준 병합 업데이트 (엑셀 내역 순서 유지)
+            const matchedOldIndices = new Set();
+            const mergedInExcelOrder = imported.map(newRow => {
+                const idx = cceRowsData.findIndex((old, oldIdx) =>
+                    !matchedOldIndices.has(oldIdx) &&
                     old.itemCode && newRow.itemCode &&
                     old.itemCode === newRow.itemCode &&
                     (old.system || '') === (newRow.system || '') &&
                     (old.detail || '') === (newRow.detail || '')
                 );
                 if (idx >= 0) {
-                    cceRowsData[idx] = { ...cceRowsData[idx], ...newRow };
-                } else {
-                    cceRowsData.push(newRow);
+                    matchedOldIndices.add(idx);
+                    return { ...cceRowsData[idx], ...newRow };
                 }
+                return newRow;
             });
+
+            // 엑셀에 없는 기존 항목은 기존 순서대로 뒤에 유지
+            const remainingOldRows = cceRowsData.filter((_, oldIdx) => !matchedOldIndices.has(oldIdx));
+            cceRowsData = [...mergedInExcelOrder, ...remainingOldRows];
         }
 
+        cceSelectedRowIndices.clear();
+        lastCheckedCceDisplayIdx = -1;
         await saveCceCreateData();
         refreshCceCreateFilterOptions();
         renderCceCreateTable();

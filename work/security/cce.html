@@ -49,6 +49,7 @@
         <div class="sidebar-title">CCE 점검 메뉴</div>
         <div class="nav-item active" data-target="tab-cce-create"><i class="fas fa-edit"></i> CCE 작성</div>
         <div class="nav-item" data-target="tab-cce-aggregate"><i class="fas fa-chart-bar"></i> CCE 집계</div>
+        <div class="nav-item" data-target="tab-cce-diff"><i class="fas fa-code-compare"></i> CCE 변경</div>
         <div class="nav-item" data-target="tab-cce-convert"><i class="fas fa-exchange-alt"></i> CCE 변환</div>
     </aside>
 
@@ -305,6 +306,131 @@
             </div>
         </div>
 
+
+        <!-- ===================== 탭 2-2: CCE 변경 ===================== -->
+        <div id="tab-cce-diff" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-code-compare"></i> CCE 변경</h1>
+                <div style="display: flex; gap: 10px;">
+                    <input type="file" id="excel-upload-cce-diff-before" accept=".xlsx, .xls" style="display: none;">
+                    <input type="file" id="excel-upload-cce-diff-after" accept=".xlsx, .xls" style="display: none;">
+                    <button class="btn btn-danger" onclick="resetCceDiff()"><i class="fas fa-trash-alt"></i> 초기화</button>
+                    <button class="btn btn-primary" onclick="runCceDiffCompare()"><i class="fas fa-sync-alt"></i> 변경사항 비교</button>
+                    <button class="btn btn-accent" onclick="exportCceDiffExcel()"><i class="fas fa-file-excel"></i> 엑셀 저장</button>
+                    <button class="btn btn-secondary" onclick="printCceDiff()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+
+            <div class="paper-sheet">
+                <!-- 변경전 / 변경후 엑셀 파일 업로드 영역 -->
+                <div class="diff-upload-grid no-print">
+                    <div id="cce-diff-drop-before" class="diff-upload-card" onclick="document.getElementById('excel-upload-cce-diff-before').click()">
+                        <div class="diff-upload-badge before">변경전 (원본)</div>
+                        <div class="diff-upload-icon"><i class="fas fa-file-excel"></i></div>
+                        <div class="diff-upload-filename" id="cce-diff-before-filename">파일을 선택하거나 이곳에 드래그하세요</div>
+                        <div class="diff-upload-meta" id="cce-diff-before-meta">CCE 작성 엑셀 저장 파일 (.xlsx)</div>
+                    </div>
+                    <div class="diff-upload-arrow-wrap">
+                        <i class="fas fa-arrow-right"></i>
+                    </div>
+                    <div id="cce-diff-drop-after" class="diff-upload-card" onclick="document.getElementById('excel-upload-cce-diff-after').click()">
+                        <div class="diff-upload-badge after">변경후 (수정본)</div>
+                        <div class="diff-upload-icon"><i class="fas fa-file-excel"></i></div>
+                        <div class="diff-upload-filename" id="cce-diff-after-filename">파일을 선택하거나 이곳에 드래그하세요</div>
+                        <div class="diff-upload-meta" id="cce-diff-after-meta">CCE 작성 엑셀 저장 파일 (.xlsx)</div>
+                    </div>
+                </div>
+
+                <!-- 요약 현황 카드 -->
+                <div class="vuln-diff-summary-grid no-print">
+                    <div class="v-card active" data-filter="all" onclick="filterCceDiffByCard('all', this)">
+                        <div class="v-card-info"><h4>전체 변경</h4><div class="num" id="cce-diff-stat-total">0</div></div>
+                        <div class="v-card-icon" style="background: #e2e8f0; color: #475569;"><i class="fas fa-list-ul"></i></div>
+                    </div>
+                    <div class="v-card" data-filter="modified" style="border-color: #fde047;" onclick="filterCceDiffByCard('modified', this)">
+                        <div class="v-card-info"><h4>수정 (기한·요청 등)</h4><div class="num" id="cce-diff-stat-modified" style="color: #ca8a04;">0</div></div>
+                        <div class="v-card-icon" style="background: #fef08a; color: #a16207;"><i class="fas fa-pen"></i></div>
+                    </div>
+                    <div class="v-card" data-filter="added" style="border-color: #bbf7d0;" onclick="filterCceDiffByCard('added', this)">
+                        <div class="v-card-info"><h4>추가 (신규 항목)</h4><div class="num" id="cce-diff-stat-added" style="color: #16a34a;">0</div></div>
+                        <div class="v-card-icon" style="background: #dcfce7; color: #15803d;"><i class="fas fa-plus"></i></div>
+                    </div>
+                    <div class="v-card" data-filter="removed" style="border-color: #fecaca;" onclick="filterCceDiffByCard('removed', this)">
+                        <div class="v-card-info"><h4>삭제 (제외 항목)</h4><div class="num" id="cce-diff-stat-removed" style="color: #dc2626;">0</div></div>
+                        <div class="v-card-icon" style="background: #fee2e2; color: #dc2626;"><i class="fas fa-minus"></i></div>
+                    </div>
+                </div>
+
+                <!-- 필터 검색바 -->
+                <div class="search-bar no-print" style="background: #f8fafc; padding: 14px 16px; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px;">
+                        <div class="cce-filter-group">
+                            <span class="cce-filter-label">페이지:</span>
+                            <select id="cce-diff-page-filter" class="input-modern" style="width: 150px; cursor: pointer;" onchange="renderCceDiffTable()">
+                                <option value="all">전체 페이지</option>
+                            </select>
+                        </div>
+                        <div class="cce-filter-group">
+                            <span class="cce-filter-label">정보보호시스템:</span>
+                            <select id="cce-diff-system-filter" class="input-modern" style="width: 170px; cursor: pointer;" onchange="renderCceDiffTable()">
+                                <option value="all">전체 시스템</option>
+                            </select>
+                        </div>
+                        <div class="cce-filter-group">
+                            <span class="cce-filter-label">구분:</span>
+                            <select id="cce-diff-type-filter" class="input-modern" style="width: 110px; cursor: pointer;" onchange="onCceDiffTypeSelectChange()">
+                                <option value="all">전체</option>
+                                <option value="modified">수정</option>
+                                <option value="added">추가</option>
+                                <option value="removed">삭제</option>
+                            </select>
+                        </div>
+                        <div class="cce-filter-group">
+                            <input type="text" id="cce-diff-search-input" class="input-modern" style="width: 240px;" placeholder="시스템, 항목코드, 항목명, 기한, 요청 검색..." oninput="renderCceDiffTable()">
+                        </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-sub);">
+                        <span>조회 건수: <strong id="cce-diff-count" style="color: var(--accent);">0</strong>건</span>
+                    </div>
+                </div>
+
+                <!-- 상단 가로 스크롤 동기화 바 -->
+                <div class="top-scrollbar-wrapper no-print" id="cce-diff-top-scroll" style="overflow-x: auto; width: 100%; margin-bottom: 5px;">
+                    <div id="cce-diff-top-scroll-content" style="height: 1px;"></div>
+                </div>
+
+                <!-- 결과 테이블 -->
+                <div id="cce-diff-table-wrapper" class="data-table-wrapper" style="overflow-x: auto;">
+                    <table id="cce-diff-table" class="data-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 42px; min-width: 42px;">No</th>
+                                <th style="width: 60px; min-width: 60px;">구분</th>
+                                <th style="min-width: 85px;">페이지</th>
+                                <th style="min-width: 72px;">원본행</th>
+                                <th style="min-width: 130px;">정보보호시스템</th>
+                                <th style="min-width: 110px;">세부내역</th>
+                                <th style="min-width: 75px;">OS</th>
+                                <th style="min-width: 75px;">유형</th>
+                                <th style="min-width: 100px;">진단대상</th>
+                                <th style="min-width: 64px;">위험도</th>
+                                <th style="min-width: 95px;">항목코드</th>
+                                <th style="min-width: 100px;">분류명</th>
+                                <th style="min-width: 185px;">항목명</th>
+                                <th style="min-width: 130px;">조치 기한 (전 → 후)</th>
+                                <th style="min-width: 150px;">조치 요청 (전 → 후)</th>
+                                <th style="min-width: 150px;">변경내용</th>
+                                <th style="width: 46px; min-width: 46px;">확인</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cce-diff-tbody">
+                            <tr><td colspan="17" style="text-align: center; color: var(--text-muted); padding: 40px;">상단에서 <strong>변경전</strong>과 <strong>변경후</strong> CCE 작성 엑셀 파일을 업로드하면 변경사항이 자동으로 비교됩니다.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
         <!-- ===================== 탭 3: CCE 변환 ===================== -->
         <div id="tab-cce-convert" class="tab-pane">
             <div class="page-header">
@@ -528,6 +654,7 @@
 <script src="js/common.js"></script>
 <script src="js/cce-create.js"></script>
 <script src="js/cce-aggregate.js"></script>
+<script src="js/cce-diff.js"></script>
 <script src="js/cce-convert.js"></script>
 <script src="js/cce-app.js"></script>
 </body>

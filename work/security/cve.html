@@ -53,6 +53,7 @@
         <div class="nav-item" data-target="tab-vuln-manage-analysis"><i class="fas fa-list-check"></i> 관리번호 분석</div>
         <div class="nav-item" data-target="tab-vuln-summary"><i class="fas fa-table"></i> 취약점 요약</div>
         <div class="nav-item" data-target="tab-vuln-aggregate"><i class="fas fa-chart-bar"></i> 취약점 집계</div>
+        <div class="nav-item" data-target="tab-vuln-diff"><i class="fas fa-exchange-alt"></i> 취약점 변경</div>
     </aside>
 
     <main class="main-content">
@@ -475,6 +476,128 @@
         </div>      
 
 
+
+        <!-- 취약점 변경 탭 (변경전/변경후 엑셀 비교) -->
+        <div id="tab-vuln-diff" class="tab-pane">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fas fa-exchange-alt"></i> 취약점 변경</h1>
+                <div style="display: flex; gap: 10px;">
+                    <input type="file" id="excel-upload-vuln-diff-before" accept=".xlsx, .xls" style="display: none;">
+                    <input type="file" id="excel-upload-vuln-diff-after" accept=".xlsx, .xls" style="display: none;">
+                    <button class="btn btn-danger" onclick="resetVulnDiff()"><i class="fas fa-trash-alt"></i> 초기화</button>
+                    <button class="btn btn-primary" onclick="runVulnDiffCompare()"><i class="fas fa-sync-alt"></i> 변경사항 비교</button>
+                    <button class="btn btn-accent" onclick="exportVulnDiffExcel()"><i class="fas fa-file-excel"></i> 엑셀 저장</button>
+                    <button class="btn btn-secondary" onclick="printVulnDiff()"><i class="fas fa-print"></i> 출력</button>
+                </div>
+            </div>
+
+            <div class="paper-sheet">
+                <!-- 변경전 / 변경후 엑셀 파일 업로드 영역 -->
+                <div class="diff-upload-grid no-print">
+                    <div id="vuln-diff-drop-before" class="diff-upload-card" onclick="document.getElementById('excel-upload-vuln-diff-before').click()">
+                        <div class="diff-upload-badge before">변경전 (원본)</div>
+                        <div class="diff-upload-icon"><i class="fas fa-file-excel"></i></div>
+                        <div class="diff-upload-filename" id="vuln-diff-before-filename">파일을 선택하거나 이곳에 드래그하세요</div>
+                        <div class="diff-upload-meta" id="vuln-diff-before-meta">취약점작성 엑셀 저장 파일 (.xlsx)</div>
+                    </div>
+                    <div class="diff-upload-arrow-wrap">
+                        <i class="fas fa-arrow-right"></i>
+                    </div>
+                    <div id="vuln-diff-drop-after" class="diff-upload-card" onclick="document.getElementById('excel-upload-vuln-diff-after').click()">
+                        <div class="diff-upload-badge after">변경후 (수정본)</div>
+                        <div class="diff-upload-icon"><i class="fas fa-file-excel"></i></div>
+                        <div class="diff-upload-filename" id="vuln-diff-after-filename">파일을 선택하거나 이곳에 드래그하세요</div>
+                        <div class="diff-upload-meta" id="vuln-diff-after-meta">취약점작성 엑셀 저장 파일 (.xlsx)</div>
+                    </div>
+                </div>
+
+                <!-- 요약 현황 카드 -->
+                <div class="vuln-diff-summary-grid no-print">
+                    <div class="v-card active" data-filter="all" onclick="filterVulnDiffByCard('all', this)">
+                        <div class="v-card-info"><h4>전체 변경</h4><div class="num" id="diff-stat-total">0</div></div>
+                        <div class="v-card-icon" style="background: #e2e8f0; color: #475569;"><i class="fas fa-list-ul"></i></div>
+                    </div>
+                    <div class="v-card" data-filter="modified" style="border-color: #fde047;" onclick="filterVulnDiffByCard('modified', this)">
+                        <div class="v-card-info"><h4>수정 (상태·조치일 등)</h4><div class="num" id="diff-stat-modified" style="color: #ca8a04;">0</div></div>
+                        <div class="v-card-icon" style="background: #fef08a; color: #a16207;"><i class="fas fa-pen"></i></div>
+                    </div>
+                    <div class="v-card" data-filter="added" style="border-color: #bbf7d0;" onclick="filterVulnDiffByCard('added', this)">
+                        <div class="v-card-info"><h4>추가 (신규 항목)</h4><div class="num" id="diff-stat-added" style="color: #16a34a;">0</div></div>
+                        <div class="v-card-icon" style="background: #dcfce7; color: #15803d;"><i class="fas fa-plus"></i></div>
+                    </div>
+                    <div class="v-card" data-filter="removed" style="border-color: #fecaca;" onclick="filterVulnDiffByCard('removed', this)">
+                        <div class="v-card-info"><h4>삭제 (제외 항목)</h4><div class="num" id="diff-stat-removed" style="color: #dc2626;">0</div></div>
+                        <div class="v-card-icon" style="background: #fee2e2; color: #dc2626;"><i class="fas fa-minus"></i></div>
+                    </div>
+                </div>
+
+                <!-- 필터 검색바 -->
+                <div class="search-bar no-print" style="background: #f8fafc; padding: 16px; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 15px; justify-content: space-between; align-items: center;">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px;">
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <span style="font-weight: 600; font-size: 14px;">페이지:</span>
+                            <select id="diff-page-filter" class="input-modern" style="width: 170px; cursor: pointer;" onchange="renderVulnDiffTable()">
+                                <option value="all">전체 페이지</option>
+                            </select>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <span style="font-weight: 600; font-size: 14px;">정보보호시스템:</span>
+                            <select id="diff-system-filter" class="input-modern" style="width: 180px; cursor: pointer;" onchange="renderVulnDiffTable()">
+                                <option value="all">전체 시스템</option>
+                            </select>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <span style="font-weight: 600; font-size: 14px;">구분:</span>
+                            <select id="diff-type-filter" class="input-modern" style="width: 120px; cursor: pointer;" onchange="onVulnDiffTypeSelectChange()">
+                                <option value="all">전체</option>
+                                <option value="modified">수정</option>
+                                <option value="added">추가</option>
+                                <option value="removed">삭제</option>
+                            </select>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <span style="font-weight: 600; font-size: 14px;">검색:</span>
+                            <input type="text" id="diff-search-input" class="input-modern" style="width: 240px;" placeholder="시스템, 세부내역, CVE, 상태, 조치일" oninput="renderVulnDiffTable()">
+                        </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-sub);">
+                        <span>조회 건수: <strong id="diff-count" style="color: var(--accent);">0</strong>건</span>
+                    </div>
+                </div>
+
+                <!-- 출력 및 결과 테이블 -->
+                <div id="print-area-vuln-diff">
+                    <div class="print-header">
+                        <h1>보안 취약점 변경사항 내역서</h1>
+                        <p id="print-subtitle-vuln-diff">변경전·변경후 취약점작성 엑셀 파일을 업로드하면 변경사항이 표시됩니다.</p>
+                    </div>
+                    <div class="data-table-wrapper">
+                        <table class="data-table" id="vuln-diff-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 4%; min-width: 42px; text-align: center;">No</th>
+                                    <th style="width: 6%; min-width: 62px; text-align: center;">구분</th>
+                                    <th style="width: 8%; min-width: 80px; text-align: center;">페이지</th>
+                                    <th style="width: 7%; min-width: 72px; text-align: center;">게시번호</th>
+                                    <th style="width: 8%; min-width: 88px; text-align: center;">원본위치</th>
+                                    <th style="width: 12%; min-width: 115px;">정보보호시스템</th>
+                                    <th style="width: 11%; min-width: 105px;">세부내역</th>
+                                    <th style="width: 13%; min-width: 135px;">취약점(CVE)</th>
+                                    <th style="width: 11%; min-width: 115px; text-align: center;">상태 (전 → 후)</th>
+                                    <th style="width: 11%; min-width: 115px; text-align: center;">조치일 (전 → 후)</th>
+                                    <th style="width: 10%; min-width: 110px;">변경내용</th>
+                                    <th style="width: 4%; min-width: 46px; text-align: center;">확인</th>
+                                </tr>
+                            </thead>
+                            <tbody id="vuln-diff-tbody">
+                                <tr><td colspan="12" style="text-align: center; color: var(--text-muted); padding: 40px;">상단에서 <strong>변경전</strong>과 <strong>변경후</strong> 취약점작성 엑셀 파일을 업로드하면 변경사항이 자동으로 비교됩니다.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
     </main>
 </div>
 
@@ -659,6 +782,7 @@
 <script src="js/cve-manage-analysis.js"></script>
 <script src="js/cve-summary.js"></script>
 <script src="js/cve-aggregate.js"></script>
+<script src="js/cve-diff.js"></script>
 <script src="js/cve-app.js"></script>
 </body>
 </html>

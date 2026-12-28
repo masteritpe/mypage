@@ -310,7 +310,7 @@ window.MathJax = {
                 </div>
                 <div class="form-group">
                     <label>카테고리 (categories)</label>
-                    <select id="postCategory"></select>
+                    <select id="postCategory" onchange="syncCategoryToTag()"></select>
                 </div>
             </div>
             <div class="form-group">
@@ -404,6 +404,11 @@ window.MathJax = {
             else handlePreviewMD();
         }
     });
+
+    function syncCategoryToTag() {
+        const catVal = document.getElementById('postCategory').value;
+        document.getElementById('postTags').value = catVal;
+    }
 
     function loadCategories() {
         let cats = localStorage.getItem('blogCategories');
@@ -512,7 +517,7 @@ window.MathJax = {
         
         const tempDiv = document.createElement('div');
         tempDiv.innerHTML = decoded;
-        tempDiv.querySelectorAll('script, style, source-footnote, sources-carousel-inline, button, mat-icon').forEach(el => el.remove());
+        tempDiv.querySelectorAll('script, style, source-footnote, sources-carousel-inline, sources-carousel, response-element, elicitations, button, mat-icon').forEach(el => el.remove());
         return tempDiv.textContent || tempDiv.innerText || '';
     }
 
@@ -521,16 +526,26 @@ window.MathJax = {
         
         let cleanHtml = html.replace(/<(\/?(?:b|strong))>/gi, '<$1>');
         cleanHtml = cleanHtml.replace(/<!--[\s\S]*?-->/g, '');
+        // Gemini / Angular UI 잔여 태그 제거 (원본 태그 및 이스케이프된 태그 모두 처리)
+        cleanHtml = cleanHtml.replace(/(?:<|&lt;)response-element\b[^>]*?(?:>|&gt;)[\s\S]*?(?:<|&lt;)\/response-element(?:>|&gt;)/gi, '');
+        cleanHtml = cleanHtml.replace(/(?:<|&lt;)\/?(?:response-element|elicitations|source-footnote|sources-carousel-inline|sources-carousel)\b[^>]*?(?:>|&gt;)/gi, '');
         
         cleanHtml = cleanHtml.replace(/<br\s*\/?>/gi, '<br>');
         
         cleanHtml = cleanHtml.replace(/\n/g, '<br>');
 
+        cleanHtml = cleanHtml.replace(/<\/?([^<>\n]+)>/g, (match, inner) => {
+            const knownHtmlTags = ['p', 'b', 'strong', 'i', 'em', 'ul', 'ol', 'li', 'br', 'img', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'code', 'pre', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'tfoot', 'mark', 'div', 'span', 'a', 'hr', 'blockquote', 'sub', 'sup', 'source-footnote', 'sources-carousel-inline', 'sources-carousel', 'response-element', 'elicitations', 'button', 'mat-icon', 'svg', 'script', 'style'];
+            const tagName = inner.trim().split(/[\s/]+/)[0].toLowerCase();
+            if (knownHtmlTags.includes(tagName)) return match;
+            return match.replace('<', '<').replace('>', '>');
+        });
+
         const parser = new DOMParser();
         const doc = parser.parseFromString(cleanHtml, 'text/html');
         const body = doc.body;
 
-        const tagsToRemove = ['source-footnote', 'sources-carousel-inline', 'button', 'mat-icon', 'svg', 'script', 'style'];
+        const tagsToRemove = ['source-footnote', 'sources-carousel-inline', 'sources-carousel', 'response-element', 'elicitations', 'button', 'mat-icon', 'svg', 'script', 'style'];
         tagsToRemove.forEach(tag => {
             body.querySelectorAll(tag).forEach(el => el.remove());
         });
@@ -628,6 +643,7 @@ window.MathJax = {
 
         let lines = mdResult.split('\n');
         let counters = {};
+        let outputLines = [];
 
         for (let i = 0; i < lines.length; i++) {
             let line = lines[i];
@@ -641,21 +657,33 @@ window.MathJax = {
                     if (parseInt(key) > indent) delete counters[key];
                 }
                 const dot = indent === 0 ? '\\.' : '.';
-                lines[i] = `${match[1]}${counters[indent]}${dot} ${content}`;
+                if (indent === 0 && outputLines.length > 0 && outputLines[outputLines.length - 1].trim() !== '') {
+                    outputLines.push('');
+                }
+                outputLines.push(`${match[1]}${counters[indent]}${dot} ${content}`);
+                if (indent === 0 && i + 1 < lines.length && /^[ ]{0,3}-\s+/.test(lines[i + 1])) {
+                    outputLines.push('');
+                }
             } else if (line.match(/^(\s*)-\s+/)) {
                 let indent = line.match(/^(\s*)/)[1].length;
                 for (let key in counters) {
                     if (parseInt(key) > indent) delete counters[key];
                 }
+                outputLines.push(line);
+            } else {
+                if (/^#{1,6}\s+/.test(line.trim())) {
+                    counters = {};
+                }
+                outputLines.push(line);
             }
         }
         
-        mdResult = lines.join('\n');
+        mdResult = outputLines.join('\n');
 
         mdResult = mdResult.replace(/</gi, '<');
         mdResult = mdResult.replace(/>/gi, '>');
         mdResult = mdResult.replace(/&/gi, '&');
-        mdResult = mdResult.replace(/ /gi, ' ');
+        mdResult = mdResult.replace(/ /gi, ' ');
         mdResult = mdResult.replace(/"/gi, '"');
 
         return mdResult.trim();
@@ -1887,7 +1915,7 @@ window.MathJax = {
         if (defaultFormat) defaultFormat.checked = true;
         
         document.getElementById('postCategory').selectedIndex = 0; 
-        document.getElementById('postTags').value = ''; 
+        syncCategoryToTag();
         document.getElementById('quoteKo').value = ''; 
         document.getElementById('introText').value = '';
         document.getElementById('articlesContainer').innerHTML = ''; 
@@ -2341,9 +2369,13 @@ window.MathJax = {
                     return `%%%INLINE_CODE_${inlineCodeBlocks.length - 1}%%%`;
                 });
 
-                processedContent = processedContent.replace(/<\/?([가-힣a-zA-Z0-9_\-\s]+)>/g, (match, inner) => {
-                    const knownTags = ['p', 'b', 'strong', 'i', 'em', 'ul', 'ol', 'li', 'br', 'img', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'code', 'pre', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'tfoot', 'mark'];
-                    const tagName = inner.trim().split(/\s+/)[0].toLowerCase();
+                // Gemini / Angular UI 잔여 태그 방어적 제거
+                processedContent = processedContent.replace(/(?:<|&lt;)response-element\b[^>]*?(?:>|&gt;)[\s\S]*?(?:<|&lt;)\/response-element(?:>|&gt;)/gi, '');
+                processedContent = processedContent.replace(/(?:<|&lt;)\/?(?:response-element|elicitations)\b[^>]*?(?:>|&gt;)/gi, '');
+
+                processedContent = processedContent.replace(/<\/?([^<>$\n]+)>/g, (match, inner) => {
+                    const knownTags = ['p', 'b', 'strong', 'i', 'em', 'ul', 'ol', 'li', 'br', 'img', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'code', 'pre', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'tfoot', 'mark', 'div', 'span', 'a', 'hr', 'blockquote', 'sub', 'sup'];
+                    const tagName = inner.trim().split(/[\s/]+/)[0].toLowerCase();
                     if (knownTags.includes(tagName)) return match;
                     return match.replace('<', '<').replace('>', '>');
                 });
@@ -2389,12 +2421,24 @@ window.MathJax = {
                 
                 processedContent = processedContent.replace(/(?:\*\*\[두음\/키워드\]\*\*)\n+([\s\S]*?)(?=\n\n|\n\*\*\[|$)/g, (match, kwContent) => {
                     let formattedKw = kwContent.trim().replace(/\n/g, '<br>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-                    return `**[두음/키워드]**\n<div class="dueum-box"><p>${formattedKw}</p></div>`;
+                    return `**[두음/키워드]**\n\n<div class="dueum-box"><p>${formattedKw}</p></div>`;
                 });
 
                 processedContent = normalizeMarkdownTables(processedContent);
 
-				let lines = processedContent.split('\n');
+				let rawLines = processedContent.split('\n');
+                let lines = [];
+                for (let idx = 0; idx < rawLines.length; idx++) {
+                    const curLine = rawLines[idx];
+                    const curTrimmed = curLine.trimEnd();
+                    if (/^\d+\\?\.\s+/.test(curTrimmed) && lines.length > 0 && lines[lines.length - 1].trim() !== '') {
+                        lines.push('');
+                    }
+                    lines.push(curLine);
+                    if (/^\d+\\?\.\s+/.test(curTrimmed) && idx + 1 < rawLines.length && /^[ ]{0,3}[-*]\s+/.test(rawLines[idx + 1])) {
+                        lines.push('');
+                    }
+                }
                 lines = lines.map((line, index, arr) => {
                     let trimmed = line.trimEnd();
                     if (/^\d+\.\s+/.test(trimmed)) {
