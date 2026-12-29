@@ -788,7 +788,7 @@ async function exportCceDiffExcel() {
     ws.addRow(['CCE 취약점 변경사항 내역서 (원본 수기 수정용)']);
     ws.mergeCells('A1:S1');
     const titleCell = ws.getCell('A1');
-    titleCell.font = { size: 14, bold: true, color: { argb: 'FF1E293B' } };
+    titleCell.font = { name: '맑은 고딕', size: 14, bold: true, color: { argb: 'FF1E293B' } };
     titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(1).height = 28;
 
@@ -797,7 +797,7 @@ async function exportCceDiffExcel() {
     ]);
     ws.mergeCells('A2:S2');
     const metaCell = ws.getCell('A2');
-    metaCell.font = { size: 10, color: { argb: 'FF475569' } };
+    metaCell.font = { name: '맑은 고딕', size: 10, color: { argb: 'FF475569' } };
     metaCell.alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(2).height = 20;
 
@@ -813,7 +813,7 @@ async function exportCceDiffExcel() {
     headerRow.height = 24;
     headerRow.eachCell(c => {
         c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF334155' } };
-        c.font = { color: { argb: 'FFFFFFFF' }, bold: true, size: 10 };
+        c.font = { name: '맑은 고딕', color: { argb: 'FFFFFFFF' }, bold: true, size: 10 };
         c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
         c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
     });
@@ -854,21 +854,20 @@ async function exportCceDiffExcel() {
             c.alignment = {
                 vertical: 'middle',
                 horizontal: [5, 6, 9, 12, 13, 16, 17, 18].includes(colNum) ? 'left' : 'center',
-                wrapText: true
+                wrapText: false
             };
-            c.font = { size: 10, color: { argb: 'FF1E293B' } };
 
             if (colNum === 2) {
                 c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: typeFill } };
-                c.font = { size: 10, bold: true, color: { argb: typeFontColor } };
+                c.font = { name: '맑은 고딕', bold: true, color: { argb: typeFontColor } };
             }
             if (colNum === 15 && dueChanged) {
                 c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
-                c.font = { size: 10, bold: true, color: { argb: 'FFB45309' } };
+                c.font = { name: '맑은 고딕', bold: true, color: { argb: 'FFB45309' } };
             }
             if (colNum === 17 && reqChanged) {
                 c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
-                c.font = { size: 10, bold: true, color: { argb: 'FFB45309' } };
+                c.font = { name: '맑은 고딕', bold: true, color: { argb: 'FFB45309' } };
             }
         });
     });
@@ -884,9 +883,10 @@ async function exportCceDiffExcel() {
         { header: '삭제', width: 12 },
         { header: '합계', width: 12 }
     ];
+    wsSum.getRow(1).height = 24;
     wsSum.getRow(1).eachCell(c => {
         c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF334155' } };
-        c.font = { color: { argb: 'FFFFFFFF' }, bold: true };
+        c.font = { name: '맑은 고딕', color: { argb: 'FFFFFFFF' }, bold: true, size: 10 };
         c.alignment = { horizontal: 'center', vertical: 'middle' };
         c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
     });
@@ -904,16 +904,16 @@ async function exportCceDiffExcel() {
         const r = wsSum.addRow([pName, st.modified, st.added, st.removed, sum]);
         r.eachCell((c, colNum) => {
             c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
-            c.alignment = { horizontal: colNum === 1 ? 'left' : 'center', vertical: 'middle' };
+            c.alignment = { horizontal: colNum === 1 ? 'left' : 'center', vertical: 'middle', wrapText: false };
         });
     });
 
     const totalRow = wsSum.addRow(['합계', modCnt, addCnt, remCnt, cceDiffState.filteredDiffs.length]);
     totalRow.eachCell((c, colNum) => {
         c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-        c.font = { bold: true };
+        c.font = { name: '맑은 고딕', bold: true };
         c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
-        c.alignment = { horizontal: colNum === 1 ? 'left' : 'center', vertical: 'middle' };
+        c.alignment = { horizontal: colNum === 1 ? 'left' : 'center', vertical: 'middle', wrapText: false };
     });
 
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');

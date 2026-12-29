@@ -943,7 +943,7 @@ function styleCceWorksheet(ws, colCount, colWidths = []) {
     const headerRow = ws.getRow(1);
     headerRow.height = 24;
     headerRow.eachCell(cell => {
-        cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+        cell.font = { name: '맑은 고딕', bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
         cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
         cell.border = {
@@ -955,9 +955,10 @@ function styleCceWorksheet(ws, colCount, colWidths = []) {
     });
 
     for (let r = 2; r <= ws.rowCount; r++) {
-        ws.getRow(r).eachCell({ includeEmpty: true }, (cell, c) => {
+        const row = ws.getRow(r);
+        row.eachCell({ includeEmpty: true }, (cell, c) => {
             if (c > colCount) return;
-            cell.alignment = { vertical: 'top', wrapText: true };
+            cell.alignment = { vertical: 'middle', wrapText: false };
             cell.border = {
                 top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
                 left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
