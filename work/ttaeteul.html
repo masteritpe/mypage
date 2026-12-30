@@ -2419,6 +2419,7 @@
         document.getElementById('hb-waiting').textContent = waitingCount;
 
         updateTrayWidget(runningCount, waitingCount);
+        syncWakeLock(!globalPaused && (runningCount > 0 || waitingCount > 0));
         renderTaskList();
         if (currentTaskId) updateEditorHeaderAndStats();
     }
@@ -3000,14 +3001,141 @@
         showToast('테스트 보드가 초기화되었습니다.');
     }
 
+	// =========================================================================
+    // 6-1. 화면보호기 / 절전 방지 (Screen Wake Lock API + 무음 비디오 + 숨김 영역 글자 기록)
+    // =========================================================================
+    let wakeLockSentinel = null;
+    let wakeLockDesired = false;
+    let fallbackVideoEl = null;
+    let keepAliveInputEl = null;
+    let keepAliveTypingTimer = null;
+
+    // 로컬(file://) 또는 Wake Lock 미지원 브라우저용 초경량 무음 MP4 폴백
+    const SILENT_VIDEO_SRC = 'data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAAIZnJlZQAAAu1tZGF0AAACrgYF//+q3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE0OCByMjY0MyA1YzY1NzA0IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlyaWdodCAyMDAzLTIwMTUgLSBodHRwOi8vd3d3LnZpZGVvbGFuLm9yZy94MjY0Lmh0bWwgLSBvcHRpb25zOiBjYWJhYz0xIHJlZj0zIGRlYmxvY2s9MTowOjAgYW5hbHlzZT0weDM6MHgxMTMgbWU9aGV4IHN1Ym1lPTcgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTEgOHg4ZGN0PTEgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIgdGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MyBiX3B5cmFtaWQ9MiBiX2FkYXB0PTEgYl9iaWFzPTAgZGlyZWN0PTEgd2VpZ2h0Yj0xIG9wZW5fZ29wPTAgd2VpZ2h0cD0yIGtleWludD0yNTAga2V5aW50X21pbj0yNSBzY2VuZWN1dD00MCBpbnRyYV9yZWZyZXNoPTAgcmNfbG9va2FoZWFkPTQwIHJjPWNyZiBtYnRyZWU9MSBjcmY9MjMuMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40MCBhcT0xOjEuMDAAgAAAAW5kYXQAAACqBgX//6rcRem95tlIt5Ys2CDZI+7veDI2NCAtIGNvcmUgMTQ4IHIyNjQzIDVjNjU3MDQgLSBILjI2NC9NUEVHLTQgQVZDIGNvZGVjIC0gQ29weXJpZ2h0IDIwMDMtMjAxNSAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbA==';
+
+    function getFallbackVideo() {
+        if (!fallbackVideoEl) {
+            fallbackVideoEl = document.createElement('video');
+            fallbackVideoEl.setAttribute('playsinline', '');
+            fallbackVideoEl.setAttribute('muted', '');
+            fallbackVideoEl.setAttribute('loop', '');
+            fallbackVideoEl.muted = true;
+            fallbackVideoEl.loop = true;
+            fallbackVideoEl.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0.001;pointer-events:none;bottom:0;right:0;z-index:-1;';
+            fallbackVideoEl.src = SILENT_VIDEO_SRC;
+            document.body.appendChild(fallbackVideoEl);
+        }
+        return fallbackVideoEl;
+    }
+
+    // UI에 노출되지 않는 브라우저 영역 글자 기록용 요소
+    function getKeepAliveInput() {
+        if (!keepAliveInputEl) {
+            keepAliveInputEl = document.createElement('textarea');
+            keepAliveInputEl.setAttribute('aria-hidden', 'true');
+            keepAliveInputEl.tabIndex = -1;
+            keepAliveInputEl.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;';
+            document.body.appendChild(keepAliveInputEl);
+        }
+        return keepAliveInputEl;
+    }
+
+    function pulseKeepAliveTyping() {
+        if (!wakeLockDesired) return;
+        const el = getKeepAliveInput();
+        const ch = '.';
+        el.value = el.value.length >= 120 ? ch : (el.value + ch);
+
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true }));
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new KeyboardEvent('keyup', { key: ch, bubbles: true }));
+    }
+
+    function startKeepAliveTyping() {
+        if (keepAliveTypingTimer) return;
+        pulseKeepAliveTyping();
+        keepAliveTypingTimer = setInterval(pulseKeepAliveTyping, 15000);
+    }
+
+    function stopKeepAliveTyping() {
+        if (keepAliveTypingTimer) {
+            clearInterval(keepAliveTypingTimer);
+            keepAliveTypingTimer = null;
+        }
+        if (keepAliveInputEl) {
+            keepAliveInputEl.value = '';
+        }
+    }
+
+    async function acquireWakeLock() {
+        // 1) 표준 Screen Wake Lock API 우선 시도
+        if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+            try {
+                if (!wakeLockSentinel) {
+                    wakeLockSentinel = await navigator.wakeLock.request('screen');
+                    wakeLockSentinel.addEventListener('release', () => {
+                        wakeLockSentinel = null;
+                    });
+                }
+                return;
+            } catch (err) {
+                // HTTPS가 아니거나(file://) 권한 거부 시 폴백으로 전환
+            }
+        }
+        // 2) 폴백: 무음 비디오 루프 재생
+        try {
+            const video = getFallbackVideo();
+            if (video.paused) {
+                await video.play();
+            }
+        } catch (err) {
+            // 자동재생 정책으로 차단된 경우 다음 사용자 클릭 시 재시도됨
+        }
+    }
+
+    async function releaseWakeLock() {
+        if (wakeLockSentinel) {
+            try { await wakeLockSentinel.release(); } catch (e) {}
+            wakeLockSentinel = null;
+        }
+        if (fallbackVideoEl && !fallbackVideoEl.paused) {
+            fallbackVideoEl.pause();
+        }
+    }
+
+    function syncWakeLock(shouldKeepAwake) {
+        wakeLockDesired = !!shouldKeepAwake;
+        if (wakeLockDesired) {
+            acquireWakeLock();
+            startKeepAliveTyping();
+        } else {
+            releaseWakeLock();
+            stopKeepAliveTyping();
+        }
+    }
+
+    // 다른 탭을 봤다가 다시 돌아왔을 때 Wake Lock 자동 재획득
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && wakeLockDesired) {
+            acquireWakeLock();
+        }
+    });
+
     // =========================================================================
     // 7. 모달, 단축키 및 초기화
     // =========================================================================
     function openGuideModal() { document.getElementById('guide-modal').style.display = 'flex'; }
     function closeGuideModal() { document.getElementById('guide-modal').style.display = 'none'; }
 
-    function escapeHtml(str) {
-        return String(str ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+	function escapeHtml(str) {
+        const amp = String.fromCharCode(38);
+        return String(str ?? '').replace(/[&<>"']/g, ch => ({
+            '&': amp + 'amp;',
+            '<': amp + 'lt;',
+            '>': amp + 'gt;',
+            '"': amp + 'quot;',
+            "'": amp + '#39;'
+        }[ch]));
     }
 
     window.addEventListener('keydown', (e) => {
