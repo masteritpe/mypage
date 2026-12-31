@@ -159,10 +159,10 @@ const FIXED_16_SYSTEMS = [
 const stripHTML = (str) => {
     let s = String(str).replace(/<[^>]+>/g, '');
     s = s.replace(/\u00A0/ig, ' ')
-         .replace(/&nbsp;/ig, ' ')
-         .replace(/&amp;/ig, '&')
-         .replace(/&lt;/ig, '<')
-         .replace(/&gt;/ig, '>')
+         .replace(/ /ig, ' ')
+         .replace(/&/ig, '&')
+         .replace(/</ig, '<')
+         .replace(/>/ig, '>')
          .replace(/[\u200B-\u200D\uFEFF]/g, '');
     return s.replace(/\s+/g, ' ').trim();
 };
@@ -174,9 +174,9 @@ function getPlainTextFromCell(td) {
 
 function escapeHtmlText(str) {
     return String(str || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+        .replace(/&/g, '&')
+        .replace(/</g, '<')
+        .replace(/>/g, '>');
 }
 
 function arrayBufferToBase64(buffer) {
@@ -231,13 +231,13 @@ function getCellValueHTML(cell) {
     if (typeof val === 'object') {
         if (val.richText) {
             return val.richText.map(rt => {
-                let text = String(rt.text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                let text = String(rt.text).replace(/&/g, "&").replace(/</g, "<").replace(/>/g, ">");
                 if ((rt.font && rt.font.strike) || isStrike) return `<s>${text}</s>`;
                 return text;
             }).join('');
         }
         if (val.result !== undefined) {
-            let res = String(val.result).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            let res = String(val.result).replace(/&/g, "&").replace(/</g, "<").replace(/>/g, ">");
             return isStrike ? `<s>${res}</s>` : res;
         }
         if (val instanceof Date) {
@@ -252,11 +252,11 @@ function getCellValueHTML(cell) {
             return isStrike ? `<s>${dStr}</s>` : dStr;
         }
         if (val.text) {
-            let tStr = String(val.text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            let tStr = String(val.text).replace(/&/g, "&").replace(/</g, "<").replace(/>/g, ">");
             return isStrike ? `<s>${tStr}</s>` : tStr;
         }
     }
-    let txt = String(val).trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    let txt = String(val).trim().replace(/&/g, "&").replace(/</g, "<").replace(/>/g, ">");
     return isStrike ? `<s>${txt}</s>` : txt;
 }
 
@@ -487,9 +487,11 @@ function recalcUniversalTableWidth(table) {
     cols.forEach((col, idx) => {
         const leafTh = leafCells[idx];
         if (leafTh && window.getComputedStyle(leafTh).display === 'none') {
+            col.style.display = 'none';
             col.style.width = '0px';
             return;
         }
+        col.style.display = '';
         const w = parseFloat(col.dataset.colWidth) || parseFloat(col.style.width) || 100;
         col.style.width = `${Math.round(w)}px`;
         total += w;

@@ -1231,6 +1231,11 @@ let currentMonthlyCheckPageName = '기본월';
                   btn.innerHTML = '<i class="fas fa-table"></i> 조회항목';
               }
           }
+
+          const tableEl = document.getElementById('monthly-check-table');
+          if (tableEl && typeof recalcUniversalTableWidth === 'function') {
+              recalcUniversalTableWidth(tableEl);
+          }
           setTimeout(syncTopScrollWidth, 50);
       }
 
