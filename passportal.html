@@ -256,6 +256,37 @@
     }
     .json-editor:focus { border-color: var(--brand-gold); background: #fff; }
 
+    /* 명언 관리 모달 스타일 */
+    #quote-modal { width: 90%; max-width: 560px; max-height: 82vh; display: none; flex-direction: column; }
+    #quote-modal.show { display: flex; }
+    .quote-form { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+    .quote-input {
+      width: 100%; padding: 11px 14px; border-radius: 10px; border: 1px solid #e2e8f0;
+      font-family: inherit; font-size: 14px; background: #f8fafc; outline: none; transition: border 0.2s;
+    }
+    .quote-input:focus { border-color: var(--brand-gold); background: #fff; }
+    .quote-form-row { display: flex; gap: 8px; }
+    .quote-list {
+      list-style: none; padding: 0; margin: 0; flex: 1; overflow-y: auto;
+      border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; min-height: 180px; max-height: 320px;
+    }
+    .quote-list-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 12px 14px; border-bottom: 1px solid #e2e8f0; font-size: 13.5px;
+    }
+    .quote-list-item:last-child { border-bottom: none; }
+    .quote-item-body { flex: 1; min-width: 0; }
+    .quote-item-text { color: var(--text-main); line-height: 1.4; word-break: keep-all; }
+    .quote-item-author { color: var(--brand-gold); font-size: 12px; font-weight: 600; margin-top: 4px; }
+    .quote-item-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .quote-icon-btn {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 8px;
+      padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s;
+      color: var(--text-muted);
+    }
+    .quote-icon-btn:hover { border-color: var(--brand-gold); color: var(--brand-dark); }
+    .quote-icon-btn.del:hover { border-color: #ef4444; color: #ef4444; background: #fef2f2; }
+
     .toast { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--brand-dark); color: white; padding: 14px 28px; border-radius: 30px; font-size: 14px; opacity: 0; transition: all 0.4s; z-index: 9999; }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     
@@ -355,7 +386,7 @@
     </div>
   </main>
 
-  <!-- 각종 모달 및 오버레이 영역은 기존 코드와 동일합니다. -->
+  <!-- 각종 모달 및 오버레이 영역 -->
   <div class="overlay" id="overlay" onclick="closeAllModals()"></div>
   
   <div class="modal" id="dday-modal" style="width: 340px;">
@@ -401,8 +432,31 @@
       <textarea id="jsonEditor" class="json-editor"></textarea>
       <div class="modal-actions">
           <button class="btn btn-danger" onclick="resetToDefault()">메뉴 초기화</button>
+          <button class="btn" onclick="openQuoteManager()">명언 관리</button>
           <button class="btn" onclick="closeAllModals()">취소</button>
           <button class="btn btn-primary" onclick="saveMenuData()">저장</button>
+      </div>
+  </div>
+
+  <!-- 명언 등록/수정 별도 모달 -->
+  <div class="modal" id="quote-modal">
+      <h3 class="modal-title">명언 관리</h3>
+      <p class="modal-sub">대시보드 상단에 랜덤으로 표시될 명언을 등록하거나 수정하세요.</p>
+      
+      <div class="quote-form">
+          <input type="text" id="quote-text-input" class="quote-input" placeholder="명언 내용을 입력하세요..." spellcheck="false">
+          <div class="quote-form-row">
+              <input type="text" id="quote-author-input" class="quote-input" placeholder="저자 또는 출처 (예: Bruce Lee)" spellcheck="false" style="flex: 1;">
+              <button class="btn btn-primary" id="quote-save-btn" onclick="saveQuoteItem()" style="flex: 0 0 88px; padding: 10px 0;">등록</button>
+              <button class="btn" id="quote-cancel-edit-btn" onclick="cancelEditQuote()" style="display: none; flex: 0 0 70px; padding: 10px 0;">취소</button>
+          </div>
+      </div>
+
+      <ul id="quote-list" class="quote-list"></ul>
+
+      <div class="modal-actions">
+          <button class="btn btn-danger" onclick="resetQuotesToDefault()">명언 초기화</button>
+          <button class="btn" onclick="closeAllModals()">닫기</button>
       </div>
   </div>
 
@@ -457,7 +511,6 @@
     const SVG_CARET = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" class="toggle-icon"><path d="m18 15-6-6-6 6"/></svg>`;
 
     const defaultMenuData = {
-        // 기존과 동일한 초기 메뉴 데이터 (생략 없이 전체 포함)
         "📚 Top Tier": [
             { title: "Study Planner", src: "pass/studyplanner.html", icon: "🗓️" },
             { title: "Time Boxing", src: "tool/timeboxing.html", icon: "⏱️" },           
@@ -682,7 +735,7 @@
     let currentFlowDraft = [];
     let dragStartIndex;
 
-    // 타임박스 기능 (추가됨)
+    // 타임박스 기능
     function updateCurrentTimeBoxTask() {
         const request = indexedDB.open("TimeBoxDB", 1);
         
@@ -809,12 +862,12 @@
             activeMenuData = fetchedData;
         } catch(e) { activeMenuData = defaultMenuData; }
         
+        loadQuotes();
         renderDashboard(activeMenuData);
         renderFlowMenus();
         setRandomQuote(); 
         loadDday();
 
-        // 추가된 타임박스 최초 구동 및 주기적 업데이트
         updateCurrentTimeBoxTask();
         setInterval(updateCurrentTimeBoxTask, 60000);
 
@@ -1036,8 +1089,8 @@
                 <div class="top-menu-grid" style="padding: 4px 0 8px 0; margin-top: 0;">`;
             
             flow.menus.forEach((menu, index) => {
-                const escTitle = menu.title.replace(/"/g, '&quot;');
-                const escSrc = (menu.src || '').replace(/"/g, '&quot;');
+                const escTitle = menu.title.replace(/"/g, '"');
+                const escSrc = (menu.src || '').replace(/"/g, '"');
                 
                 html += `
                 <div class="top-menu-card" data-action="open-menu" data-src="${escSrc}" data-title="${escTitle}">
@@ -1082,10 +1135,10 @@
             items.forEach(item => {
                 if (item.title === "BLANK") { html += `<div class="blank-item"></div>`; return; }
 
-                const escTitle = item.title.replace(/"/g, '&quot;');
-                const searchTitle = item.title.toLowerCase().replace(/"/g, '&quot;');
-                const escSrc = item.src.replace(/"/g, '&quot;');
-                const escCat = category.replace(/"/g, '&quot;');
+                const escTitle = item.title.replace(/"/g, '"');
+                const searchTitle = item.title.toLowerCase().replace(/"/g, '"');
+                const escSrc = item.src.replace(/"/g, '"');
+                const escCat = category.replace(/"/g, '"');
 
                 let actionIconHtml = `<span title="메뉴 요약/설명 작성" data-action="open-desc" data-title="${escTitle}" data-category="${escCat}">${SVG_INFO}</span>`;
 
@@ -1279,7 +1332,7 @@
         }, 1000);
     }
 
-    const quotes = [
+    const defaultQuotes = [
         { text: "천재는 노력하는 자를 이길 수 없고, 노력하는 자는 즐기는 자를 이길 수 없다.", author: "공자" },
         { text: "중요한 것은 꺾이지 않는 마음.", author: "최멘토" },
         { text: "안되면 되게하라. 안되면 될때까지, 불가능은 없다", author: "장일수" },
@@ -1292,10 +1345,157 @@
         { text: "I fear not the man who has practiced 10,000 kicks once, but I fear the man who has practiced one kick 10,000 times.", author: "Bruce Lee" },
         { text: "기술사 합격의 지름길은 꾸준함 뿐이다.", author: "최멘토" }
     ];
+
+    let activeQuotes = [];
+    let editingQuoteIndex = -1;
+
+    function loadQuotes() {
+        const saved = localStorage.getItem('userQuotes');
+        if (saved) {
+            try {
+                const parsed = JSON.parse(saved);
+                activeQuotes = Array.isArray(parsed) && parsed.length > 0 ? parsed : JSON.parse(JSON.stringify(defaultQuotes));
+            } catch (e) {
+                activeQuotes = JSON.parse(JSON.stringify(defaultQuotes));
+            }
+        } else {
+            activeQuotes = JSON.parse(JSON.stringify(defaultQuotes));
+        }
+    }
+
+    function persistQuotes() {
+        localStorage.setItem('userQuotes', JSON.stringify(activeQuotes));
+    }
+
     function setRandomQuote() {
-        const random = quotes[Math.floor(Math.random() * quotes.length)];
+        if (!activeQuotes || activeQuotes.length === 0) {
+            document.getElementById('random-quote').innerText = '"등록된 명언이 없습니다."';
+            document.getElementById('quote-author').innerText = '';
+            return;
+        }
+        const random = activeQuotes[Math.floor(Math.random() * activeQuotes.length)];
         document.getElementById('random-quote').innerText = `"${random.text}"`;
-        document.getElementById('quote-author').innerText = random.author;
+        document.getElementById('quote-author').innerText = random.author || '';
+    }
+
+    function openQuoteManager() {
+        document.getElementById('menu-modal').classList.remove('show');
+        cancelEditQuote();
+        renderQuoteList();
+        openModal('quote-modal');
+    }
+
+    function renderQuoteList() {
+        const listEl = document.getElementById('quote-list');
+        if (activeQuotes.length === 0) {
+            listEl.innerHTML = `<li style="padding: 24px; text-align: center; color: var(--text-muted); font-size: 13px;">등록된 명언이 없습니다.</li>`;
+            return;
+        }
+
+        listEl.innerHTML = '';
+        activeQuotes.forEach((q, idx) => {
+            const li = document.createElement('li');
+            li.className = 'quote-list-item';
+
+            const body = document.createElement('div');
+            body.className = 'quote-item-body';
+
+            const textDiv = document.createElement('div');
+            textDiv.className = 'quote-item-text';
+            textDiv.textContent = `"${q.text}"`;
+
+            const authorDiv = document.createElement('div');
+            authorDiv.className = 'quote-item-author';
+            authorDiv.textContent = q.author ? `— ${q.author}` : '— 작자 미상';
+
+            body.appendChild(textDiv);
+            body.appendChild(authorDiv);
+
+            const actions = document.createElement('div');
+            actions.className = 'quote-item-actions';
+
+            const editBtn = document.createElement('button');
+            editBtn.className = 'quote-icon-btn';
+            editBtn.textContent = '수정';
+            editBtn.onclick = () => startEditQuote(idx);
+
+            const delBtn = document.createElement('button');
+            delBtn.className = 'quote-icon-btn del';
+            delBtn.textContent = '삭제';
+            delBtn.onclick = () => deleteQuoteItem(idx);
+
+            actions.appendChild(editBtn);
+            actions.appendChild(delBtn);
+
+            li.appendChild(body);
+            li.appendChild(actions);
+            listEl.appendChild(li);
+        });
+    }
+
+    function startEditQuote(index) {
+        editingQuoteIndex = index;
+        const target = activeQuotes[index];
+        document.getElementById('quote-text-input').value = target.text;
+        document.getElementById('quote-author-input').value = target.author || '';
+        document.getElementById('quote-save-btn').textContent = '수정 완료';
+        document.getElementById('quote-cancel-edit-btn').style.display = 'block';
+        document.getElementById('quote-text-input').focus();
+    }
+
+    function cancelEditQuote() {
+        editingQuoteIndex = -1;
+        document.getElementById('quote-text-input').value = '';
+        document.getElementById('quote-author-input').value = '';
+        document.getElementById('quote-save-btn').textContent = '등록';
+        document.getElementById('quote-cancel-edit-btn').style.display = 'none';
+    }
+
+    function saveQuoteItem() {
+        const text = document.getElementById('quote-text-input').value.trim();
+        const author = document.getElementById('quote-author-input').value.trim();
+
+        if (!text) {
+            alert("명언 내용을 입력해주세요.");
+            return;
+        }
+
+        if (editingQuoteIndex >= 0) {
+            activeQuotes[editingQuoteIndex] = { text, author };
+            showToast("✅ 명언이 수정되었습니다.");
+        } else {
+            activeQuotes.unshift({ text, author });
+            showToast("✅ 새 명언이 등록되었습니다.");
+        }
+
+        persistQuotes();
+        cancelEditQuote();
+        renderQuoteList();
+        setRandomQuote();
+    }
+
+    function deleteQuoteItem(index) {
+        if (confirm("이 명언을 삭제하시겠습니까?")) {
+            activeQuotes.splice(index, 1);
+            if (editingQuoteIndex === index) cancelEditQuote();
+            else if (editingQuoteIndex > index) editingQuoteIndex--;
+
+            persistQuotes();
+            renderQuoteList();
+            setRandomQuote();
+            showToast("🗑️ 명언이 삭제되었습니다.");
+        }
+    }
+
+    function resetQuotesToDefault() {
+        if (confirm("명언 목록을 기본값으로 초기화하시겠습니까?")) {
+            activeQuotes = JSON.parse(JSON.stringify(defaultQuotes));
+            persistQuotes();
+            cancelEditQuote();
+            renderQuoteList();
+            setRandomQuote();
+            showToast("🔄 기본 명언으로 초기화되었습니다.");
+        }
     }
     
     let toastTimeout;

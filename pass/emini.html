@@ -72,6 +72,11 @@
         .brand i { color: var(--primary); font-size: 20px; }
         .brand-badge { font-size: 11px; font-weight: 600; background: var(--primary-soft); color: var(--primary); padding: 2px 8px; border-radius: 99px; }
 
+        .btn-sidebar-toggle { width: 32px; height: 32px; border-radius: var(--radius-sm); border: 1px solid transparent; background: transparent; color: var(--text-sub); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: 0.15s; }
+        .btn-sidebar-toggle:hover { background: var(--bg-hover); color: var(--text-title); }
+        .btn-sidebar-toggle.collapsed { background: var(--primary-soft); color: var(--primary); border-color: #bfdbfe; }
+        .brand .btn-sidebar-toggle i { color: inherit; font-size: 15px; }
+
         .header-actions { display: flex; align-items: center; gap: 8px; }
         .quick-copy-group { display: flex; align-items: center; gap: 6px; background: var(--bg-sidebar); padding: 4px 6px; border-radius: 8px; border: 1px solid var(--border-light); }
         .quick-copy-label { font-size: 12px; font-weight: 600; color: var(--text-sub); padding: 0 6px; }
@@ -83,6 +88,7 @@
         
         /* === Left Sidebar === */
         .pane-list { width: 330px; background: var(--bg-sidebar); border-right: 1px solid var(--border-light); display: flex; flex-direction: column; flex-shrink: 0; z-index: 10; transition: 0.25s ease; }
+        body.sidebar-collapsed .pane-list { width: 0; border-right: none; overflow: hidden; opacity: 0; pointer-events: none; }
         
         .sidebar-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 12px 14px 8px 14px; }
         .sidebar-tab { padding: 8px 10px; border: none; border-radius: 8px; background: transparent; color: var(--text-sub); font-size: 13.5px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: 0.15s; font-family: var(--font-ui); }
@@ -111,6 +117,9 @@
         .item-card { padding: 11px 13px; border-radius: 8px; margin-bottom: 6px; cursor: pointer; transition: 0.15s ease; background: #fff; display: flex; flex-direction: column; gap: 5px; border: 1px solid var(--border-light); box-shadow: var(--shadow-subtle); }
         .item-card:hover { border-color: var(--border-focus); transform: translateY(-1px); }
         .item-card.active { background: var(--primary-soft); border-color: var(--primary); }
+        .item-card.dragging { opacity: 0.45; transform: none; }
+        .item-card.drag-over-top { border-top: 2px solid var(--primary); }
+        .item-card.drag-over-bottom { border-bottom: 2px solid var(--primary); }
         .item-card-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
         .item-cat { font-size: 11.5px; color: var(--text-sub); font-weight: 600; background: var(--bg-sidebar); padding: 2px 7px; border-radius: 4px; }
         .item-card.active .item-cat { background: #fff; color: var(--primary); }
@@ -122,6 +131,9 @@
         .prompt-card { padding: 12px 13px; border-radius: 8px; margin-bottom: 8px; cursor: pointer; transition: 0.15s ease; background: #fff; display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--border-light); box-shadow: var(--shadow-subtle); position: relative; }
         .prompt-card:hover { border-color: var(--accent); transform: translateY(-1px); }
         .prompt-card.active { background: var(--accent-soft); border-color: var(--accent); }
+        .prompt-card.dragging { opacity: 0.45; transform: none; }
+        .prompt-card.drag-over-top { border-top: 2px solid var(--accent); }
+        .prompt-card.drag-over-bottom { border-bottom: 2px solid var(--accent); }
         .prompt-card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
         .prompt-card-title { font-size: 14px; font-weight: 700; color: var(--text-title); line-height: 1.3; }
         .prompt-card-desc { font-size: 12px; color: var(--text-sub); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.45; }
@@ -559,6 +571,9 @@
 
 <header>
     <div class="brand">
+        <button class="btn-sidebar-toggle" id="btn-sidebar-toggle" onclick="toggleLeftSidebar()" title="왼쪽 사이드바 접기/펼치기">
+            <i class="fas fa-bars"></i>
+        </button>
         <i class="fas fa-brain"></i> 에미나이
         <span class="brand-badge">지식 워크스페이스</span>
     </div>
@@ -1031,6 +1046,7 @@
     // 1. 기본 프롬프트 데이터 및 관리 (localStorage)
     // ==========================================
     const PROMPT_STORAGE_KEY = 'emini_prompts_v1';
+    const CHAT_ORDER_STORAGE_KEY = 'emini_chat_order_v1';
     const DEFAULT_PROMPTS = [
         {
             id: 'preset_it_news',
@@ -1109,6 +1125,45 @@
     let activeMode = 'empty'; // 'empty' | 'chat' | 'prompt'
     let currentChatFilter = '전체';
     let currentEditorFontSize = 16;
+    let draggedPromptId = null;
+    let draggedChatUid = null;
+    let allSortedChatUids = [];
+
+    function getChatOrder() {
+        try {
+            const saved = localStorage.getItem(CHAT_ORDER_STORAGE_KEY);
+            return saved ? JSON.parse(saved).map(uid => String(uid)) : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function saveChatOrder(orderArr) {
+        try {
+            localStorage.setItem(CHAT_ORDER_STORAGE_KEY, JSON.stringify(orderArr.map(uid => String(uid))));
+        } catch (e) {}
+    }
+
+    function sortChatsByOrder(items) {
+        const order = getChatOrder();
+        const orderMap = new Map(order.map((uid, idx) => [String(uid), idx]));
+        return [...items].sort((a, b) => {
+            const keyA = String(a.uid);
+            const keyB = String(b.uid);
+            const hasA = orderMap.has(keyA);
+            const hasB = orderMap.has(keyB);
+            if (hasA && hasB) return orderMap.get(keyA) - orderMap.get(keyB);
+            if (!hasA && hasB) return -1;
+            if (hasA && !hasB) return 1;
+            return (b.ts || 0) - (a.ts || 0);
+        });
+    }
+
+    function toggleLeftSidebar() {
+        const isCollapsed = document.body.classList.toggle('sidebar-collapsed');
+        const btn = document.getElementById('btn-sidebar-toggle');
+        if (btn) btn.classList.toggle('collapsed', isCollapsed);
+    }
 
     function initPrompts() {
         try {
@@ -1142,14 +1197,16 @@
 
     function renderPromptList() {
         const listEl = document.getElementById('prompt-list');
+        const prevScrollTop = listEl.scrollTop;
         const keyword = (document.getElementById('prompt-search').value || '').toLowerCase();
-        listEl.innerHTML = '';
+        const fragment = document.createDocumentFragment();
 
         prompts
             .filter(p => p.title.toLowerCase().includes(keyword) || p.content.toLowerCase().includes(keyword))
             .forEach(p => {
                 const card = document.createElement('div');
                 card.className = `prompt-card ${activeMode === 'prompt' && currentPromptId === p.id ? 'active' : ''}`;
+                card.draggable = true;
                 card.onclick = () => loadPrompt(p.id);
                 card.innerHTML = `
                     <div class="prompt-card-header">
@@ -1167,8 +1224,54 @@
                     e.stopPropagation();
                     copyTextToClipboard(p.content, `'${p.title}' 프롬프트가 복사되었습니다.`);
                 };
-                listEl.appendChild(card);
+
+                card.addEventListener('dragstart', (ev) => {
+                    draggedPromptId = p.id;
+                    ev.dataTransfer.effectAllowed = 'move';
+                    ev.dataTransfer.setData('text/plain', p.id);
+                    card.classList.add('dragging');
+                });
+                card.addEventListener('dragend', () => {
+                    card.classList.remove('dragging');
+                    draggedPromptId = null;
+                    listEl.querySelectorAll('.prompt-card').forEach(el => el.classList.remove('drag-over-top', 'drag-over-bottom'));
+                });
+                card.addEventListener('dragover', (ev) => {
+                    if (!draggedPromptId || draggedPromptId === p.id) return;
+                    ev.preventDefault();
+                    ev.dataTransfer.dropEffect = 'move';
+                    const rect = card.getBoundingClientRect();
+                    const isTop = ev.clientY < rect.top + rect.height / 2;
+                    card.classList.toggle('drag-over-top', isTop);
+                    card.classList.toggle('drag-over-bottom', !isTop);
+                });
+                card.addEventListener('dragleave', () => {
+                    card.classList.remove('drag-over-top', 'drag-over-bottom');
+                });
+                card.addEventListener('drop', (ev) => {
+                    ev.preventDefault();
+                    const rect = card.getBoundingClientRect();
+                    const insertAfter = ev.clientY >= rect.top + rect.height / 2;
+                    card.classList.remove('drag-over-top', 'drag-over-bottom');
+                    if (!draggedPromptId || draggedPromptId === p.id) return;
+
+                    const fromIdx = prompts.findIndex(item => item.id === draggedPromptId);
+                    if (fromIdx === -1) return;
+                    const [moved] = prompts.splice(fromIdx, 1);
+                    const targetIdx = prompts.findIndex(item => item.id === p.id);
+                    if (targetIdx === -1) {
+                        prompts.push(moved);
+                    } else {
+                        prompts.splice(insertAfter ? targetIdx + 1 : targetIdx, 0, moved);
+                    }
+                    persistPrompts();
+                });
+
+                fragment.appendChild(card);
             });
+
+        listEl.replaceChildren(fragment);
+        listEl.scrollTop = prevScrollTop;
     }
 
     function loadPrompt(id) {
@@ -1348,6 +1451,14 @@
         return replaceLatexSymbols(doc.body.innerHTML);
     }
 
+    function protectKaTeXNodes(container) {
+        if (!container) return;
+        container.querySelectorAll('.katex-display, .katex, math').forEach(el => {
+            if (el.closest('.katex-display') && !el.classList.contains('katex-display')) return;
+            el.setAttribute('contenteditable', 'false');
+        });
+    }
+
     function renderKaTeXInEditor() {
         if (window.renderMathInElement && editorEl) {
             try {
@@ -1362,6 +1473,7 @@
                 });
             } catch (e) {}
         }
+        protectKaTeXNodes(editorEl);
     }
 
     document.addEventListener("DOMContentLoaded", () => {
@@ -1371,6 +1483,58 @@
 
         editorEl = document.getElementById('inp-desc');
         initTableResizer();
+
+        editorEl.addEventListener('keydown', (e) => {
+            if (e.key !== 'Backspace' && e.key !== 'Delete') return;
+            const sel = window.getSelection();
+            if (!sel || !sel.rangeCount) return;
+
+            const range = sel.getRangeAt(0);
+            const getKatexRoot = (node) => {
+                const el = node && node.nodeType === 1 ? node : node?.parentElement;
+                return el ? el.closest('.katex-display, .katex, math') : null;
+            };
+
+            const startKatex = getKatexRoot(range.startContainer);
+            const endKatex = getKatexRoot(range.endContainer);
+            if (startKatex || endKatex) {
+                e.preventDefault();
+                if (startKatex) startKatex.remove();
+                if (endKatex && endKatex !== startKatex) endKatex.remove();
+                return;
+            }
+
+            if (range.collapsed) {
+                const container = range.startContainer;
+                const offset = range.startOffset;
+                let adjacent = null;
+
+                if (e.key === 'Backspace') {
+                    if (container.nodeType === 3 && offset === 0) {
+                        adjacent = container.previousSibling;
+                    } else if (container.nodeType === 1 && offset > 0) {
+                        adjacent = container.childNodes[offset - 1];
+                    }
+                } else if (e.key === 'Delete') {
+                    if (container.nodeType === 3 && offset === container.textContent.length) {
+                        adjacent = container.nextSibling;
+                    } else if (container.nodeType === 1 && offset < container.childNodes.length) {
+                        adjacent = container.childNodes[offset];
+                    }
+                }
+
+                if (adjacent && adjacent.nodeType === 1) {
+                    const target = adjacent.matches('.katex-display, .katex, math')
+                        ? adjacent
+                        : adjacent.querySelector('.katex-display, .katex, math');
+                    if (target) {
+                        e.preventDefault();
+                        const removeTarget = target.closest('.katex-display') || target;
+                        removeTarget.remove();
+                    }
+                }
+            }
+        });
 
         editorEl.addEventListener('paste', (e) => {
             const items = (e.clipboardData || e.originalEvent.clipboardData).items;
@@ -1728,7 +1892,7 @@
         }
 
         db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll().onsuccess = (e) => {
-            const allItems = (e.target.result || []).sort((a, b) => b.ts - a.ts);
+            const allItems = sortChatsByOrder(e.target.result || []);
             if (allItems.length === 0) {
                 return showToast('저장된 대화 기록이 없습니다.');
             }
@@ -1962,6 +2126,7 @@
                 if (!silent) showToast('대화 주제를 입력해주세요.');
                 return resolve(false);
             }
+            const isNew = !currentId;
             const cleanDesc = editorEl.innerHTML.trim();
             const item = {
                 uid: currentId || Date.now().toString(),
@@ -1974,6 +2139,12 @@
             const tx = db.transaction(STORE_NAME, 'readwrite');
             tx.objectStore(STORE_NAME).put(item);
             tx.oncomplete = () => { 
+                if (isNew) {
+                    const itemUid = String(item.uid);
+                    const order = getChatOrder().filter(uid => uid !== itemUid);
+                    order.unshift(itemUid);
+                    saveChatOrder(order);
+                }
                 currentId = item.uid; 
                 renderList(); 
                 document.getElementById('btn-delete').style.display = 'inline-flex'; 
@@ -1989,19 +2160,24 @@
         if (!db) return;
         const l = document.getElementById('item-list');
         const keyword = document.getElementById('search').value.toLowerCase();
-        l.innerHTML = '';
 
         db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll().onsuccess = (e) => {
-            e.target.result
-                .sort((a,b) => b.ts - a.ts)
+            const prevScrollTop = l.scrollTop;
+            const sortedAll = sortChatsByOrder(e.target.result || []);
+            allSortedChatUids = sortedAll.map(i => String(i.uid));
+            const fragment = document.createDocumentFragment();
+
+            sortedAll
                 .filter(i => {
                     const matchKw = (i.summary || '').toLowerCase().includes(keyword);
                     const matchCat = currentChatFilter === '전체' || i.category === currentChatFilter;
                     return matchKw && matchCat;
                 })
                 .forEach(i => {
+                    const itemUid = String(i.uid);
                     const card = document.createElement('div');
-                    card.className = `item-card ${activeMode === 'chat' && currentId === i.uid ? 'active' : ''}`;
+                    card.className = `item-card ${activeMode === 'chat' && String(currentId) === itemUid ? 'active' : ''}`;
+                    card.draggable = true;
                     card.onclick = () => loadItem(i);
                     const dateStr = i.ts ? new Date(i.ts).toLocaleDateString('ko-KR', { month: '2-digit', day: '2-digit' }) : '';
                     card.innerHTML = `
@@ -2011,8 +2187,56 @@
                         </div>
                         <b>${i.summary}</b>
                     `;
-                    l.appendChild(card);
+
+                    card.addEventListener('dragstart', (ev) => {
+                        draggedChatUid = itemUid;
+                        ev.dataTransfer.effectAllowed = 'move';
+                        ev.dataTransfer.setData('text/plain', itemUid);
+                        card.classList.add('dragging');
+                    });
+                    card.addEventListener('dragend', () => {
+                        card.classList.remove('dragging');
+                        draggedChatUid = null;
+                        l.querySelectorAll('.item-card').forEach(el => el.classList.remove('drag-over-top', 'drag-over-bottom'));
+                    });
+                    card.addEventListener('dragover', (ev) => {
+                        if (!draggedChatUid || draggedChatUid === itemUid) return;
+                        ev.preventDefault();
+                        ev.dataTransfer.dropEffect = 'move';
+                        const rect = card.getBoundingClientRect();
+                        const isTop = ev.clientY < rect.top + rect.height / 2;
+                        card.classList.toggle('drag-over-top', isTop);
+                        card.classList.toggle('drag-over-bottom', !isTop);
+                    });
+                    card.addEventListener('dragleave', () => {
+                        card.classList.remove('drag-over-top', 'drag-over-bottom');
+                    });
+                    card.addEventListener('drop', (ev) => {
+                        ev.preventDefault();
+                        const rect = card.getBoundingClientRect();
+                        const insertAfter = ev.clientY >= rect.top + rect.height / 2;
+                        card.classList.remove('drag-over-top', 'drag-over-bottom');
+                        if (!draggedChatUid || draggedChatUid === itemUid) return;
+
+                        const order = [...allSortedChatUids];
+                        const fromIdx = order.indexOf(draggedChatUid);
+                        if (fromIdx === -1) return;
+                        order.splice(fromIdx, 1);
+                        const targetIdx = order.indexOf(itemUid);
+                        if (targetIdx === -1) {
+                            order.push(draggedChatUid);
+                        } else {
+                            order.splice(insertAfter ? targetIdx + 1 : targetIdx, 0, draggedChatUid);
+                        }
+                        saveChatOrder(order);
+                        renderList();
+                    });
+
+                    fragment.appendChild(card);
                 });
+
+            l.replaceChildren(fragment);
+            l.scrollTop = prevScrollTop;
         };
     }
 
@@ -2022,6 +2246,7 @@
         document.getElementById('inp-summary').value = i.summary;
         document.getElementById('inp-cat').value = i.category || '아이디어'; 
         editorEl.innerHTML = i.description || "";
+        protectKaTeXNodes(editorEl);
         
         setTimeout(() => {
             const scrollEl = document.querySelector('#editor-content .editor-scroll');
@@ -2050,9 +2275,17 @@
     
     function deleteCurrent() { 
         if(confirm('이 문서를 삭제하시겠습니까?')) { 
+            const deletingId = currentId;
+            const deletingUidStr = String(deletingId);
             const tx = db.transaction(STORE_NAME, 'readwrite');
-            tx.objectStore(STORE_NAME).delete(currentId);
-            tx.oncomplete = () => { currentId = null; setMainView('empty'); renderList(); showToast('문서가 삭제되었습니다.'); }; 
+            tx.objectStore(STORE_NAME).delete(deletingId);
+            tx.oncomplete = () => {
+                saveChatOrder(getChatOrder().filter(uid => uid !== deletingUidStr));
+                currentId = null;
+                setMainView('empty');
+                renderList();
+                showToast('문서가 삭제되었습니다.');
+            }; 
         } 
     }
     
