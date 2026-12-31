@@ -592,6 +592,86 @@ let currentMonthlyCheckPageName = '기본월';
           updateMonthlyCheckProgress();
       }
 
+      // 연결된 페이지(취약점 작성 / 자료 취합)에서 특정 시스템+세부내역의 모든 상태가 입력 완료되었는지 판별
+      function isLinkedPageRowCompleted(pageObj, sysName, detailName) {
+          if (!pageObj || !Array.isArray(pageObj.rows) || pageObj.rows.length === 0) return false;
+          const targetSys = String(sysName || '').trim();
+          const targetDetail = String(detailName || '').trim();
+          if (!targetSys && !targetDetail) return false;
+
+          const matchedRows = pageObj.rows.filter(r => {
+              const rSys = stripHTML(r.base?.[1] || '').trim();
+              const rDetail = stripHTML(r.base?.[2] || '').trim();
+              return rSys === targetSys && rDetail === targetDetail;
+          });
+          if (matchedRows.length === 0) return false;
+
+          const expectedCols = Array.isArray(pageObj.cols) ? pageObj.cols
+              : (Array.isArray(pageObj.cves) ? pageObj.cves
+              : (Array.isArray(pageObj.vulns) ? pageObj.vulns
+              : (Array.isArray(pageObj.headers) ? pageObj.headers : null)));
+
+          return matchedRows.every(r => {
+              let valArr = r.statuses || r.vulns || r.values || r.checks || r.answers || r.items || r.cells;
+              if (!Array.isArray(valArr)) {
+                  const fallbackKey = Object.keys(r).find(k => k !== 'base' && Array.isArray(r[k]));
+                  valArr = fallbackKey ? r[fallbackKey] : null;
+              }
+              if (!Array.isArray(valArr)) return false;
+
+              const requiredLen = (expectedCols && expectedCols.length > 0) ? expectedCols.length : valArr.length;
+              if (requiredLen === 0 || valArr.length < requiredLen) return false;
+
+              for (let i = 0; i < requiredLen; i++) {
+                  const cell = valArr[i];
+                  const text = (cell && typeof cell === 'object')
+                      ? stripHTML(String(cell.status ?? cell.value ?? cell.text ?? '')).trim()
+                      : stripHTML(String(cell ?? '')).trim();
+                  if (!text) return false;
+              }
+              return true;
+          });
+      }
+
+      // 현재 월별 체크 테이블의 컬럼 중 연결된 페이지(취약점 작성/자료 취합)가 입력 완료된 경우 '작성완료' 자동 반영
+      async function syncImportedPageCheckStatus() {
+          if (!currentMonthlyCheckPageName || currentMonthlyCheckPageName === 'ALL') return false;
+
+          const cols = getMonthlyCheckColumnsFromDOM();
+          const allTables = await getAllFromDB('tables');
+          const linkedPageMap = new Map();
+          allTables.forEach(t => {
+              if (t && t.id && (t.id.startsWith('vuln_page_') || t.id.startsWith('data_gather_page_')) && t.pageName) {
+                  linkedPageMap.set(t.pageName, t);
+              }
+          });
+
+          let changed = false;
+          document.querySelectorAll('#monthly-check-tbody tr').forEach(tr => {
+              const sysName = getPlainTextFromCell(tr.cells[1]);
+              const detailName = getPlainTextFromCell(tr.cells[2]);
+
+              cols.forEach((colName, idx) => {
+                  const pageObj = linkedPageMap.get(colName);
+                  if (!pageObj) return;
+
+                  const sel = tr.cells[5 + idx]?.querySelector('select.status-select');
+                  if (!sel) return;
+
+                  if ((sel.value === '' || sel.value === '미작성') && isLinkedPageRowCompleted(pageObj, sysName, detailName)) {
+                      sel.value = '작성완료';
+                      sel.classList.remove('unresolved');
+                      changed = true;
+                  }
+              });
+          });
+
+          if (changed) {
+              await saveMonthlyCheckData();
+          }
+          return changed;
+      }
+
       // (3) 데이터 로드 (페이지 단위)
 	async function loadMonthlyCheckPageFromDB(pageName) {
           currentMonthlyCheckPageName = pageName;
@@ -658,6 +738,10 @@ let currentMonthlyCheckPageName = '기본월';
                   });
                   await saveMonthlyCheckData();
               }
+          }
+
+          if (pageName !== 'ALL') {
+              await syncImportedPageCheckStatus();
           }
 
 		  applyMonthlyCheckColumnVisibility();
@@ -899,7 +983,7 @@ let currentMonthlyCheckPageName = '기본월';
           document.getElementById('monthly-check-page-import-modal').classList.remove('active');
       }
 
-      function confirmImportMonthlyCheckPages() {
+      async function confirmImportMonthlyCheckPages() {
           const checkedBoxes = Array.from(document.querySelectorAll('#monthly-check-page-import-modal .mc-import-chk:checked'));
           if (checkedBoxes.length === 0) {
               alert('추가할 페이지를 하나 이상 선택해주세요.');
@@ -921,16 +1005,30 @@ let currentMonthlyCheckPageName = '기본월';
               return;
           }
 
+          const allTables = await getAllFromDB('tables');
+          const linkedPageMap = new Map();
+          allTables.forEach(t => {
+              if (t && t.id && (t.id.startsWith('vuln_page_') || t.id.startsWith('data_gather_page_')) && t.pageName) {
+                  linkedPageMap.set(t.pageName, t);
+              }
+          });
+
           renderMonthlyCheckHeader(cols);
           document.querySelectorAll('#monthly-check-tbody tr').forEach(tr => {
-              newCols.forEach(() => {
-                  const td = createMonthlyCheckSelectTd('');
+              const sysName = getPlainTextFromCell(tr.cells[1]);
+              const detailName = getPlainTextFromCell(tr.cells[2]);
+
+              newCols.forEach(colName => {
+                  const pageObj = linkedPageMap.get(colName);
+                  const initialStatus = isLinkedPageRowCompleted(pageObj, sysName, detailName) ? '작성완료' : '';
+                  const td = createMonthlyCheckSelectTd(initialStatus);
                   tr.insertBefore(td, tr.cells[tr.cells.length - 2]);
               });
           });
 
+          applyMonthlyCheckColumnVisibility();
           applyLockState();
-          saveMonthlyCheckData();
+          await saveMonthlyCheckData();
           filterMonthlyCheckTable();
           closeMonthlyCheckPageImportModal();
           setTimeout(syncTopScrollWidth, 100);
