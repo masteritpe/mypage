@@ -153,9 +153,12 @@
 
     /* --- Exam Paper Viewer Modal --- */
     #examPaperModal { display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.7); z-index: 9999; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 40px 20px; backdrop-filter: blur(6px); }
-    .exam-paper-container { background: #fff; width: 100%; max-width: 820px; min-height: 1123px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25); padding: 70px 60px; position: relative; font-family: 'Noto Serif KR', serif; margin: auto; }
-    .exam-paper-close { position: absolute; top: 20px; right: -60px; background: #fff; color: #333; border: none; width: 48px; height: 48px; border-radius: 50%; cursor: pointer; font-size: 24px; box-shadow: var(--shadow-md); transition: 0.2s; display: flex; align-items: center; justify-content: center; }
+    .exam-pages-wrapper { width: 100%; max-width: 820px; margin: auto; position: relative; display: flex; flex-direction: column; gap: 32px; }
+    .exam-paper-container { background: #fff; width: 100%; min-height: 1123px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25); padding: 70px 60px; position: relative; font-family: 'Noto Serif KR', serif; page-break-after: always; break-after: page; }
+    .exam-paper-container:last-child { page-break-after: auto; break-after: auto; }
+    .exam-paper-close { position: absolute; top: 20px; right: -60px; background: #fff; color: #333; border: none; width: 48px; height: 48px; border-radius: 50%; cursor: pointer; font-size: 24px; box-shadow: var(--shadow-md); transition: 0.2s; display: flex; align-items: center; justify-content: center; z-index: 10; }
     .exam-paper-close:hover { background: #fee2e2; color: #dc2626; }
+    .print-btn { position: absolute; top: 30px; right: 30px; box-shadow: var(--shadow-md); z-index: 10; }
     
     .exam-header { display: flex; flex-direction: column; margin-bottom: 16px; }
     .exam-main-title { font-size: 36px; font-weight: 700; color: #000; letter-spacing: -1px; text-align: center; margin-bottom: 24px; }
@@ -178,6 +181,7 @@
       body, html { height: auto !important; overflow: visible !important; background: #fff !important; }
       body > *:not(#examPaperModal) { display: none !important; }
       #examPaperModal { display: block !important; position: static !important; background: none !important; padding: 0 !important; overflow: visible !important; }
+      .exam-pages-wrapper { max-width: 100% !important; gap: 0 !important; margin: 0 !important; display: block !important; }
       .exam-paper-container { box-shadow: none !important; max-width: 100% !important; padding: 0 !important; min-height: auto !important; overflow: visible !important; margin: 0 !important; }
       .exam-paper-close, .print-btn { display: none !important; }
     }
@@ -371,25 +375,10 @@
 <div id="imageZoomModal"><img id="zoomImg" src="" alt="Zoomed Image"></div>
 
 <div id="examPaperModal">
-  <div class="exam-paper-container">
+  <div class="exam-pages-wrapper">
     <button class="exam-paper-close" id="btnCloseExam" title="닫기">×</button>
-    <button class="btn print-btn" onclick="window.print()" style="position:absolute; top:30px; right:30px; box-shadow: var(--shadow-md);">🖨 인쇄하기</button>
-    
-    <div class="exam-header">
-      <div class="exam-main-title">국가기술자격 시험문제</div>
-      
-      <div class="exam-meta-line">
-        <span id="examGyosiText">교시: 전체</span>
-        <span>분야: 정보통신</span>
-        <span>종목: <span id="examJongmok">정보관리기술사</span></span>
-        <span id="examSubTitleText">제XXX회 (100분)</span>
-      </div>
-
-      <div class="exam-warning">▶ 수험자 응시 종목 일치 여부, 문제지 인쇄 상태를 반드시 확인하시오.</div>
-      <div class="exam-instruction">※ 아래 나열된 총 <span id="examCountInfo" style="color:#dc2626; font-size: 16px;">0</span>문제를 설명하시오.</div>
-    </div>
-    
-    <div class="exam-questions-list" id="examQuestionsBody"></div>
+    <button class="btn print-btn" onclick="window.print()">🖨 인쇄하기</button>
+    <div id="examPagesContainer" style="display: flex; flex-direction: column; gap: 32px;"></div>
   </div>
 </div>
 
@@ -442,6 +431,17 @@ window.addEventListener('keydown', function(e) {
   // 빅업 시트 추가
   const SHEET_ORDER = ["기출", "주모(빅업)", "모의(빅업)", "합숙(빅업)", "모의(ITPE)", "합숙(ITPE)", "모의(KPC)", "합숙(KPC)", "기출(통신)", "모의(KPC통신)"];
   const getSheetIdx = s => SHEET_ORDER.indexOf(s) === -1 ? 999 : SHEET_ORDER.indexOf(s);
+  const CATEGORY_ORDER = ["공통", "관리", "응용", "기타"];
+  const getCategoryIdx = c => {
+    const val = String(c || '').trim();
+    const exactIdx = CATEGORY_ORDER.indexOf(val);
+    if (exactIdx !== -1) return exactIdx;
+    if (val.includes('공통')) return 0;
+    if (val.includes('관리')) return 1;
+    if (val.includes('응용')) return 2;
+    if (val.includes('기타')) return 3;
+    return 999;
+  };
   const naturalSort = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
 
   // ====== 1. DB ======
@@ -533,9 +533,9 @@ window.addEventListener('keydown', function(e) {
     
     state.filtered = state.items.filter(item => {
       if(sheets.length && !sheets.includes(item.sheet)) return false;
-      if(r && String(item.round)!==r) return false;
-      if(c && String(item.category)!==c) return false;
-      if(t && String(item.type)!==t) return false;
+      if(r && String(item.round||'').trim()!==r) return false;
+      if(c && String(item.category||'').trim()!==c) return false;
+      if(t && String(item.type||'').trim()!==t) return false;
       if(kw && !String(item.problem||'').toLowerCase().includes(kw)) return false;
       return true;
     });
@@ -1063,40 +1063,80 @@ window.addEventListener('keydown', function(e) {
     });
   };
 
-  // ====== 7. 시험지 뷰어 (선택된 항목만 출력) ======
+  // ====== 7. 시험지 뷰어 (현재 필터 조건 내 선택된 항목 교시별 페이지 분리 출력) ======
   $('btn-view-exam').onclick = () => {
     if(state.selectedIds.size === 0) return toast('⚠️ 시험지에 추가할 문제를 먼저 체크해주세요.');
 
     const r = $('filterRound').value || '통합';
     const c = $('filterCategory').value || '통합';
-    const t = $('filterType').value || '통합';
     
-    // 장바구니에 담긴(체크된) 문제만 필터링
-    const selectedItems = state.items.filter(item => state.selectedIds.has(item.id));
-    
-    // 정렬 (메인 리스트의 기본 정렬과 완벽히 동일하게 적용)
-    selectedItems.sort((a,b) => {
-      const s = getSheetIdx(a.sheet) - getSheetIdx(b.sheet); if(s!==0) return s;
-      return naturalSort(b.round||'', a.round||'') || 
-             naturalSort(a.category||'', b.category||'') || 
-             naturalSort(a.type||'', b.type||'') || 
-             naturalSort(a.problem||'', b.problem||'');
+    // 현재 필터(교시 포함)에 해당하는 목록 중 체크된 문제만 필터링
+    const selectedItems = state.filtered.filter(item => state.selectedIds.has(item.id));
+    if(selectedItems.length === 0) return toast('⚠️ 현재 필터 조건에 해당하는 선택된 문제가 없습니다.');
+
+    // 교시(type)별로 그룹화
+    const groupedByType = {};
+    selectedItems.forEach(item => {
+      const typeKey = String(item.type || '').trim() || '기타';
+      if (!groupedByType[typeKey]) groupedByType[typeKey] = [];
+      groupedByType[typeKey].push(item);
     });
 
-    const count = selectedItems.length;
+    // 교시 순서대로 정렬 (1, 2, 3, 4...)
+    const sortedTypes = Object.keys(groupedByType).sort(naturalSort);
+    const subTitleText = r === '통합' ? `통합회차 (100분)` : `제${escapeHtml(r)}회 (100분)`;
 
-    $('examGyosiText').textContent = t.includes('교시') ? t : (t === '통합' ? '교시: 통합' : `교시: ${t}`);
-    $('examSubTitleText').innerHTML = r === '통합' ? `통합회차 (100분)` : `제${r}회 (100분)`;
-    $('examJongmok').textContent = c;
-    $('examCountInfo').textContent = count;
+    const pagesHtml = sortedTypes.map(typeKey => {
+      const items = groupedByType[typeKey];
 
-    // 문제 본문에 이미 번호가 포함되어 있으므로 추가 넘버링(idx + 1)을 제거
-    $('examQuestionsBody').innerHTML = selectedItems.map((item) => `
-      <div class="exam-question-item">
-        <div class="exam-question-text">${escapeHtml(item.problem).replace(/\n/g, '<br>')}</div>
-      </div>
-    `).join('');
-    
+      // 각 교시 내 정렬 (시트 -> 회차 -> 종목[공통,관리,응용,기타 순] -> 문제내용)
+      items.sort((a,b) => {
+        const s = getSheetIdx(a.sheet) - getSheetIdx(b.sheet); if(s!==0) return s;
+        const roundDiff = naturalSort(b.round||'', a.round||''); if(roundDiff!==0) return roundDiff;
+        const catDiff = getCategoryIdx(a.category) - getCategoryIdx(b.category); if(catDiff!==0) return catDiff;
+        return naturalSort(a.category||'', b.category||'') || 
+               naturalSort(a.problem||'', b.problem||'');
+      });
+
+      // 교시 표시 텍스트 및 가이드 문구 결정
+      const gyosiMatch = typeKey.match(/^(\d+)/);
+      const gyosiNum = gyosiMatch ? parseInt(gyosiMatch[1], 10) : null;
+      const gyosiLabel = gyosiNum ? `교시: 제${gyosiNum}교시` : (typeKey.includes('교시') ? `교시: ${escapeHtml(typeKey)}` : `교시: ${escapeHtml(typeKey)}`);
+
+      let instructionHtml = '';
+      if (gyosiNum === 1) {
+        instructionHtml = `※ 다음 문제 중 <span style="color:#dc2626; font-size: 16px;">10</span>문제를 선택하여 설명하시오. (총 ${items.length}문제)`;
+      } else if (gyosiNum >= 2 && gyosiNum <= 4) {
+        instructionHtml = `※ 다음 문제 중 <span style="color:#dc2626; font-size: 16px;">4</span>문제를 선택하여 설명하시오. (총 ${items.length}문제)`;
+      } else {
+        instructionHtml = `※ 아래 나열된 총 <span style="color:#dc2626; font-size: 16px;">${items.length}</span>문제를 설명하시오.`;
+      }
+
+      const questionsHtml = items.map(item => `
+        <div class="exam-question-item">
+          <div class="exam-question-text">${escapeHtml(item.problem).replace(/\n/g, '<br>')}</div>
+        </div>
+      `).join('');
+
+      return `
+        <div class="exam-paper-container">
+          <div class="exam-header">
+            <div class="exam-main-title">국가기술자격 시험문제</div>
+            <div class="exam-meta-line">
+              <span>${gyosiLabel}</span>
+              <span>분야: 정보통신</span>
+              <span>종목: ${escapeHtml(c)}</span>
+              <span>${subTitleText}</span>
+            </div>
+            <div class="exam-warning">▶ 수험자 응시 종목 일치 여부, 문제지 인쇄 상태를 반드시 확인하시오.</div>
+            <div class="exam-instruction">${instructionHtml}</div>
+          </div>
+          <div class="exam-questions-list">${questionsHtml}</div>
+        </div>
+      `;
+    }).join('');
+
+    $('examPagesContainer').innerHTML = pagesHtml;
     $('examPaperModal').style.display = 'flex';
   };
   $('btnCloseExam').onclick = () => $('examPaperModal').style.display = 'none';
